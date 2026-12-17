@@ -1,0 +1,748 @@
+﻿<Window x:Class="Cortador3D.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:controls="clr-namespace:Cortador3D.Controls"
+        Title="Cortador3D Studio" Width="1540" Height="940" MinWidth="1180" MinHeight="760"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
+        Background="{StaticResource BgDeep}" AllowDrop="True" KeyDown="Window_KeyDown"
+        DragEnter="Window_DragEnter" DragLeave="Window_DragLeave" Drop="Window_Drop"
+        Closing="Window_Closing" StateChanged="Window_StateChanged">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="StatChip" TargetType="Border">
+            <Setter Property="Background" Value="#D91B1D23"/>
+            <Setter Property="BorderBrush" Value="#FF323642"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+        </Style>
+        <Style x:Key="StatChipText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#FFE9E4DC"/>
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="Margin" Value="0,4,0,6"/>
+        </Style>
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+        </Style>
+        <Style x:Key="LegendDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="WindowBorder" Background="{StaticResource BgBase}" BorderBrush="#FF2A2D36" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="50"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- ============================== TITLE BAR ============================== -->
+            <Border Grid.Row="0" Background="{StaticResource BgDeep}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <Border Width="30" Height="30" CornerRadius="9" Background="{StaticResource LogoGradient}">
+                            <Path Data="{StaticResource IconStar}" Fill="#FF1B1408" Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Cortador3D" FontFamily="{StaticResource DisplayFont}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        <TextBlock Text="Studio" FontFamily="{StaticResource DisplayFont}" FontSize="16" FontWeight="Normal" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        <Border Width="1" Height="18" Background="{StaticResource BorderBrushMain}" Margin="16,0,14,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ProjectNameText" Text="Proyecto sin título" FontSize="12" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+                        <Ellipse x:Name="DirtyDot" Width="6" Height="6" Fill="{StaticResource AccentBrush}" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Cambios sin guardar"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch">
+                        <Button x:Name="TitleAiButton" Style="{StaticResource GhostButton}" Click="ToggleAiPanel_Click" Margin="0,7,8,7" Padding="11,6" ToolTip="Mostrar u ocultar el asistente IA">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource IconSparkle}" Fill="{StaticResource AiBrush}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Asistente IA" FontSize="12.5" FontWeight="SemiBold" Margin="7,0,8,0" VerticalAlignment="Center"/>
+                                <Ellipse x:Name="AiTitleStatusDot" Width="7" Height="7" Fill="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Border Width="1" Height="22" Background="{StaticResource BorderBrushMain}" VerticalAlignment="Center" Margin="0,0,2,0"/>
+                        <Button Style="{StaticResource WinButton}" Click="Minimize_Click" ToolTip="Minimizar">
+                            <Path Data="{StaticResource IconMinimize}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Stretch="Uniform" Width="11" Height="11"/>
+                        </Button>
+                        <Button x:Name="MaximizeButton" Style="{StaticResource WinButton}" Click="Maximize_Click" ToolTip="Maximizar">
+                            <Path x:Name="MaximizeIcon" Data="{StaticResource IconMaximize}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" Stretch="Uniform" Width="10" Height="10"/>
+                        </Button>
+                        <Button Style="{StaticResource WinCloseButton}" Click="Close_Click" ToolTip="Cerrar">
+                            <Path Data="{StaticResource IconClose}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="10" Height="10"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ============================== MAIN AREA ============================== -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="352"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition x:Name="AiColumn" Width="390"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ============================== LEFT: CONFIGURATION ============================== -->
+                <Border Grid.Column="0" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,1,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="20,16,20,8">
+                            <TextBlock Text="CONFIGURACIÓN" Style="{StaticResource OverlineText}"/>
+                            <TextBlock Text="Diseña tu cortador" FontFamily="{StaticResource DisplayFont}" FontSize="21" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                            <TextBlock Text="Ajusta la forma, el perfil, el sello y el asa. Todo se actualiza al instante." Style="{StaticResource HintText}" Margin="0,3,0,0"/>
+                            <Border Background="#1F4CC38A" BorderBrush="#554CC38A" BorderThickness="1" CornerRadius="8" Padding="8,4" HorizontalAlignment="Left" Margin="0,9,0,0"
+                                    ToolTip="La silueta, el relieve del sello y la malla 3D se calculan en tu equipo con algoritmos deterministas (marching squares, morfología, Clipper2 y barrido de perfiles). No se usa IA ni se envía la imagen a ningún servidor.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="6" Height="6" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="Generación local · sin IA" FontSize="11" FontWeight="SemiBold" Foreground="#FF9BE3C0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Margin="18,8,18,26">
+
+                                <!-- SOURCE CARD -->
+                                <Border Style="{StaticResource CardBorder}" Padding="14">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,10">
+                                            <TextBlock Text="FUENTE" Style="{StaticResource OverlineText}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="SourceBadge" DockPanel.Dock="Right" Text="SIN ARCHIVO" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </DockPanel>
+
+                                        <!-- Empty state -->
+                                        <StackPanel x:Name="EmptySourcePanel">
+                                            <Border x:Name="DropZone" Background="#FF191B21" BorderBrush="#FF3A3E4A" BorderThickness="1" CornerRadius="11" Padding="12,14" AllowDrop="True" DragEnter="DropZone_DragEnter" DragLeave="DropZone_DragLeave" Drop="DropZone_Drop">
+                                                <StackPanel HorizontalAlignment="Center">
+                                                    <Border Width="42" Height="42" CornerRadius="12" Background="#26F5A524" HorizontalAlignment="Center">
+                                                        <Path Data="{StaticResource IconUpload}" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <TextBlock Text="Arrastra tu diseño aquí" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,9,0,0"/>
+                                                    <TextBlock Text="Imagen (PNG, JPG, BMP) o modelo 3D (STL, OBJ, GLB)" Style="{StaticResource HintText}" TextAlignment="Center" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <UniformGrid Columns="2" Margin="0,10,0,0">
+                                                <Button Style="{StaticResource SoftButton}" Click="ImportImage_Click" Margin="0,0,4,0" ToolTip="Importar una imagen para extraer su silueta (Ctrl+I)">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Path Data="{StaticResource IconImage}" Stroke="#FFFFD27A" StrokeThickness="1.6" StrokeLineJoin="Round" Stretch="Uniform" Width="15" Height="15" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="Imagen" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Style="{StaticResource SecondaryButton}" Click="ImportModel_Click" Margin="4,0,0,0" ToolTip="Importar un modelo 3D y proyectar su silueta (Ctrl+M)">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Path Data="{StaticResource IconCube}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeLineJoin="Round" Stretch="Uniform" Width="15" Height="15" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="Modelo 3D" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </UniformGrid>
+                                            <Button Style="{StaticResource GhostButton}" Click="LoadExample_Click" HorizontalAlignment="Center" Margin="0,6,0,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path Data="{StaticResource IconSparkle}" Fill="{StaticResource AccentBrush}" Stretch="Uniform" Width="12" Height="12" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Probar con un ejemplo" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+
+                                        <!-- Loaded state -->
+                                        <StackPanel x:Name="LoadedSourcePanel" Visibility="Collapsed">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="58"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="58" Height="58" CornerRadius="12" Background="#FF191B21" BorderBrush="#FF323642" BorderThickness="1" ClipToBounds="True">
+                                                    <Grid>
+                                                        <Image x:Name="SourceThumbnail" Stretch="UniformToFill"/>
+                                                        <Path x:Name="SourceModelIcon" Data="{StaticResource IconCube}" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Stretch="Uniform" Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                                    </Grid>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="12,1,8,0" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="SourceNameText" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock x:Name="SourceTypeText" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0"/>
+                                                    <TextBlock x:Name="SourceInfoText" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource IconButton}" Click="ClearSource_Click" ToolTip="Quitar fuente">
+                                                        <Path Data="{StaticResource IconTrash}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="15" Height="15"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                            <Button x:Name="ChangeSourceButton" Style="{StaticResource SoftButton}" Click="ChangeSource_Click" Margin="0,10,0,0" HorizontalAlignment="Stretch">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path x:Name="ChangeSourceIcon" Data="{StaticResource IconImage}" Stroke="#FFFFD27A" StrokeThickness="1.6" StrokeLineJoin="Round" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="ChangeSourceText" Text="Cambiar imagen" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- PRESETS -->
+                                <StackPanel Margin="0,2,0,12">
+                                    <TextBlock Text="PLANTILLAS RÁPIDAS" Style="{StaticResource OverlineText}" Margin="2,0,0,7"/>
+                                    <WrapPanel>
+                                        <Button Style="{StaticResource ChipButton}" Content="Clásico" Tag="classic" Click="Preset_Click" Margin="0,0,6,6" ToolTip="Cortador estándar: pared de 2 mm, 18 mm de alto y reborde de agarre"/>
+                                        <Button Style="{StaticResource ChipButton}" Content="Con sello" Tag="stamp" Click="Preset_Click" Margin="0,0,6,6" ToolTip="Cortador con placa y relieve para estampar la galleta"/>
+                                        <Button Style="{StaticResource ChipButton}" Content="Con asa" Tag="handle" Click="Preset_Click" Margin="0,0,6,6" ToolTip="Cortador alto con asa puente"/>
+                                        <Button Style="{StaticResource ChipButton}" Content="Mini" Tag="mini" Click="Preset_Click" Margin="0,0,6,6" ToolTip="Cortador compacto de 55 mm"/>
+                                        <Button Style="{StaticResource ChipButton}" Content="Sin reborde" Tag="bare" Click="Preset_Click" Margin="0,0,6,6" ToolTip="Pared limpia sin reborde exterior"/>
+                                    </WrapPanel>
+                                </StackPanel>
+
+                                <!-- CONFIG TABS -->
+                                <TabControl x:Name="ConfigTabs" Style="{StaticResource ConfigTabControl}">
+                                    <!-- ============ FORMA ============ -->
+                                    <TabItem Header="Forma">
+                                        <StackPanel>
+                                            <Border Style="{StaticResource CardBorder}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Tamaño y contorno" Style="{StaticResource CardTitle}" Margin="0,0,0,4"/>
+                                                    <controls:SliderField Title="Ancho de la figura" Unit="mm" Min="30" Max="160" Step="1" Decimals="0" Value="{Binding TargetWidthMm, Mode=TwoWay}" ToolTip="Ancho total de la silueta antes de añadir el grosor de la pared y el reborde."/>
+                                                    <controls:SliderField Title="Suavizado del contorno" Unit="nivel" Min="0" Max="4" Step="1" Decimals="0" Value="{Binding SmoothingLevel, Mode=TwoWay}" ToolTip="Redondea esquinas y elimina el dentado de píxeles. 2 es un buen equilibrio."/>
+                                                    <controls:SliderField Title="Simplificación" Unit="mm" Min="0.02" Max="0.5" Step="0.01" Decimals="2" Value="{Binding SimplifyToleranceMm, Mode=TwoWay}" ToolTip="Tolerancia al reducir vértices. Valores altos hacen curvas más simples y robustas."/>
+                                                    <controls:SliderField Title="Área mínima de isla" Unit="mm²" Min="0" Max="150" Step="1" Decimals="0" Value="{Binding MinIslandAreaMm2, Mode=TwoWay}" ToolTip="Descarta manchas y piezas sueltas más pequeñas que este área."/>
+                                                    <CheckBox Style="{StaticResource SwitchCheckBox}" Content="Conservar solo la figura principal" IsChecked="{Binding KeepLargestOnly, Mode=TwoWay}" ToolTip="Ignora islas secundarias y trabaja solo con la pieza más grande."/>
+                                                    <CheckBox x:Name="InvertMaskCheck" Style="{StaticResource SwitchCheckBox}" Content="Invertir figura (negativo)" IsChecked="{Binding InvertMask, Mode=TwoWay}" ToolTip="Intercambia figura y fondo antes de extraer la silueta."/>
+                                                    <CheckBox x:Name="FillHolesCheck" Style="{StaticResource SwitchCheckBox}" Content="Rellenar huecos interiores" IsChecked="{Binding FillHoles, Mode=TwoWay}" ToolTip="Convierte los huecos cerrados en parte de la silueta. Desactívalo para letras con agujero (O, A, D) o formas de dona."/>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <Border x:Name="ImageOptionsCard" Style="{StaticResource CardBorder}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Lectura de la imagen" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
+                                                    <TextBlock Text="Modo de fondo" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="BackgroundModeCombo" Style="{StaticResource AppComboBox}" SelectionChanged="OptionCombo_SelectionChanged" Margin="0,0,0,6"/>
+                                                    <TextBlock Text="«Automático» usa la transparencia si existe, elimina fondos uniformes (blancos, negros o de color) y, si el fondo es complejo, separa por luminancia. Todo el proceso es local, sin IA." Style="{StaticResource HintText}" Margin="0,0,0,6"/>
+                                                    <CheckBox x:Name="AutoThresholdCheck" Style="{StaticResource SwitchCheckBox}" Content="Umbral automático (Otsu)" IsChecked="{Binding AutoThreshold, Mode=TwoWay}" ToolTip="Calcula solo el umbral óptimo según el contraste de la imagen."/>
+                                                    <controls:SliderField x:Name="ThresholdField" Title="Umbral manual" Unit="0–255" Min="0" Max="255" Step="1" Decimals="0" Value="{Binding Threshold, Mode=TwoWay}" ToolTip="Solo se usa si desactivas el umbral automático. Ajusta qué píxeles cuentan como figura."/>
+                                                    <controls:SliderField Title="Limpieza de ruido" Unit="px" Min="0" Max="4" Step="1" Decimals="0" Value="{Binding CleanupRadiusPx, Mode=TwoWay}" ToolTip="Radio de apertura/cierre morfológico para quitar motas y cerrar grietas de pocos píxeles."/>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <Border x:Name="ModelOptionsCard" Style="{StaticResource CardBorder}" Visibility="Collapsed">
+                                                <StackPanel>
+                                                    <TextBlock Text="Proyección del modelo 3D" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
+                                                    <TextBlock Text="Eje de proyección" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="ProjectionAxisCombo" Style="{StaticResource AppComboBox}" SelectionChanged="OptionCombo_SelectionChanged" Margin="0,0,0,8"/>
+                                                    <controls:SliderField Title="Resolución de proyección" Unit="px" Min="128" Max="1024" Step="32" Decimals="0" Value="{Binding ModelResolution, Mode=TwoWay}" ToolTip="Resolución de la silueta rasterizada. Más resolución conserva mejor los detalles finos."/>
+                                                    <controls:SliderField Title="Giro en el plano" Unit="°" Min="0" Max="180" Step="5" Decimals="0" Value="{Binding ModelRotationDeg, Mode=TwoWay}" ToolTip="Gira el modelo alrededor del eje de proyección antes de calcular la silueta."/>
+                                                    <TextBlock Text="La silueta se obtiene proyectando todos los triángulos del modelo sobre el plano elegido y trazando su contorno exterior." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </TabItem>
+
+                                    <!-- ============ PERFIL ============ -->
+                                    <TabItem Header="Perfil">
+                                        <StackPanel>
+                                            <Border Style="{StaticResource CardBorder}" Padding="10,8,10,6">
+                                                <controls:ProfilePreview x:Name="ProfilePreviewControl" Height="142"/>
+                                            </Border>
+                                            <Border Style="{StaticResource CardBorder}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Pared del cortador" Style="{StaticResource CardTitle}" Margin="0,0,0,4"/>
+                                                    <controls:SliderField Title="Altura del cortador" Unit="mm" Min="8" Max="45" Step="0.5" Decimals="1" Value="{Binding CutHeightMm, Mode=TwoWay}" ToolTip="Altura de la pared desde el filo cortante hasta el borde superior. 15–20 mm es ideal para galletas."/>
+                                                    <controls:SliderField Title="Grosor de la pared" Unit="mm" Min="0.8" Max="4" Step="0.1" Decimals="1" Value="{Binding WallThicknessMm, Mode=TwoWay}" ToolTip="Grosor de la pared impresa. Con boquilla de 0,4 mm usa al menos 1,6 mm (4 líneas)."/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource CardBorder}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Filo cortante" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
+                                                    <TextBlock Text="Estilo del bisel inferior" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="EdgeStyleCombo" Style="{StaticResource AppComboBox}" SelectionChanged="OptionCombo_SelectionChanged" Margin="0,0,0,8"/>
+                                                    <controls:SliderField x:Name="EdgeBevelWidthField" Title="Ancho del bisel" Unit="mm" Min="0" Max="1.5" Step="0.05" Decimals="2" Value="{Binding EdgeBevelWidthMm, Mode=TwoWay}" ToolTip="Cuánto se afina cada lado del filo. Un filo de 0,4–0,8 mm corta masa con mucha menos presión."/>
+                                                    <controls:SliderField x:Name="EdgeBevelHeightField" Title="Alto del bisel" Unit="mm" Min="0.2" Max="5" Step="0.1" Decimals="1" Value="{Binding EdgeBevelHeightMm, Mode=TwoWay}" ToolTip="Altura a la que el filo recupera el grosor completo de la pared."/>
+                                                    <TextBlock Text="El bisel solo se aplica si eliges un estilo con bisel. Un filo fino facilita el corte y deja bordes más limpios." Style="{StaticResource HintText}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource CardBorder}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Reborde exterior" Style="{StaticResource CardTitle}"/>
+                                                    <CheckBox Style="{StaticResource SwitchCheckBox}" Content="Añadir reborde de agarre" IsChecked="{Binding FlangeEnabled, Mode=TwoWay}" ToolTip="Ensancha la pared hacia fuera para reforzarla y facilitar la presión con los dedos."/>
+                                                    <StackPanel x:Name="FlangeParamsPanel">
+                                                        <TextBlock Text="Posición del reborde" Style="{StaticResource FieldLabel}"/>
+                                                        <ComboBox x:Name="FlangePositionCombo" Style="{StaticResource AppComboBox}" SelectionChanged="OptionCombo_SelectionChanged" Margin="0,0,0,8"/>
+                                                        <controls:SliderField Title="Ancho del reborde" Unit="mm" Min="0.5" Max="8" Step="0.25" Decimals="2" Value="{Binding FlangeWidthMm, Mode=TwoWay}" ToolTip="Cuánto sobresale el reborde hacia fuera de la pared."/>
+                                                        <controls:SliderField Title="Grosor del reborde" Unit="mm" Min="0.8" Max="6" Step="0.1" Decimals="1" Value="{Binding FlangeThicknessMm, Mode=TwoWay}" ToolTip="Altura de la banda del reborde."/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </TabItem>
+
+                                    <!-- ============ SELLO ============ -->
+                                    <TabItem Header="Sello">
+                                        <StackPanel>
+                                            <Border Style="{StaticResource CardBorder}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Cortador con sello" Style="{StaticResource CardTitle}"/>
+                                                    <CheckBox Style="{StaticResource SwitchCheckBox}" Content="Activar placa y relieve de estampado" IsChecked="{Binding StampEnabled, Mode=TwoWay}" ToolTip="Añade una placa interior elevada sobre el filo y relieves que estampan el dibujo en la masa."/>
+                                                    <TextBlock Text="La placa se une a la pared interior y queda por encima del filo. Los relieves cuelgan de la placa hacia la masa para marcar el dibujo al presionar; míralos con el botón «Ver relieve» de la vista 3D." Style="{StaticResource HintText}" Margin="0,2,0,8"/>
+                                                    <StackPanel x:Name="StampEnabledPanel">
+                                                        <controls:SliderField Title="Altura del rebaje" Unit="mm" Min="1" Max="15" Step="0.5" Decimals="1" Value="{Binding StampRecessMm, Mode=TwoWay}" ToolTip="Distancia desde el filo cortante (z=0) hasta la cara inferior de la placa. Define la profundidad de estampado."/>
+                                                        <controls:SliderField Title="Grosor de la placa" Unit="mm" Min="0.8" Max="4" Step="0.1" Decimals="1" Value="{Binding StampPlateThicknessMm, Mode=TwoWay}" ToolTip="Grosor de la placa interior. 1,6–2 mm es rígido y fácil de imprimir."/>
+                                                        <CheckBox Style="{StaticResource SwitchCheckBox}" Content="Exportar boca abajo (sin soportes)" IsChecked="{Binding StampExportUpsideDown, Mode=TwoWay}" ToolTip="Gira el archivo 180° al exportar: el relieve se imprime hacia arriba desde la placa, sin soportes. En el slicer verás el filo hacia arriba; imprime así y dale la vuelta al cortador para usarlo. Con asa no se aplica."/>
+                                                        <TextBlock Text="Con esta opción el archivo se exporta girado 180°: en el slicer verás el filo hacia arriba, se imprime así (sin soportes) y luego se usa dándole la vuelta. Si añades un asa, se exporta en orientación normal y el relieve necesitará soportes." Style="{StaticResource HintText}" Margin="0,0,0,4"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource CardBorder}">
+                                                <StackPanel x:Name="StampDetailPanel">
+                                                    <TextBlock Text="Relieve del dibujo" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
+                                                    <TextBlock Text="Origen de las líneas" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="DetailModeCombo" Style="{StaticResource AppComboBox}" SelectionChanged="OptionCombo_SelectionChanged" Margin="0,0,0,8"/>
+                                                    <controls:SliderField Title="Umbral de detalle" Unit="0–255" Min="0" Max="255" Step="5" Decimals="0" Value="{Binding DetailThreshold, Mode=TwoWay}" ToolTip="Líneas oscuras: luminancia máxima de los trazos. Bordes (Sobel): intensidad mínima del borde. En Automático se usa como punto de partida y se ajusta solo."/>
+                                                    <controls:SliderField Title="Altura del relieve" Unit="mm" Min="0.4" Max="3" Step="0.1" Decimals="1" Value="{Binding DetailHeightMm, Mode=TwoWay}" ToolTip="Cuánto sobresalen las líneas por debajo de la placa. 0,8–1,5 mm marca bien sin romper la masa."/>
+                                                    <controls:SliderField Title="Grosor de las líneas" Unit="mm" Min="0.8" Max="4" Step="0.1" Decimals="1" Value="{Binding DetailWidthMm, Mode=TwoWay}" ToolTip="Ancho de cada cordón en relieve. Con boquilla de 0,4 mm usa al menos 1,2 mm."/>
+                                                    <controls:SliderField Title="Margen a la pared" Unit="mm" Min="0" Max="6" Step="0.1" Decimals="1" Value="{Binding DetailMarginMm, Mode=TwoWay}" ToolTip="Distancia mínima entre el relieve y la cara interior de la pared."/>
+                                                    <controls:SliderField Title="Simplificación de líneas" Unit="mm" Min="0.05" Max="0.5" Step="0.01" Decimals="2" Value="{Binding DetailSimplifyMm, Mode=TwoWay}" ToolTip="Suaviza el trazado de los relieves para obtener cordones continuos."/>
+                                                    <TextBlock Text="«Automático» elige «Líneas oscuras» cuando la figura tiene trazos finos (dibujos para colorear, line art) y «Bordes (Sobel)» cuando es una silueta rellena, un icono transparente o una ilustración a color. También puedes forzar cualquiera de los dos modos." Style="{StaticResource HintText}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </TabItem>
+
+                                    <!-- ============ ASA ============ -->
+                                    <TabItem Header="Asa">
+                                        <StackPanel>
+                                            <Border Style="{StaticResource CardBorder}">
+                                                <StackPanel>
+                                                    <TextBlock Text="Asa de agarre" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
+                                                    <TextBlock Text="Tipo de asa" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="HandleTypeCombo" Style="{StaticResource AppComboBox}" SelectionChanged="OptionCombo_SelectionChanged" Margin="0,0,0,4"/>
+                                                    <StackPanel x:Name="HandleParamsPanel" Margin="0,4,0,0">
+                                                        <controls:SliderField Title="Altura del asa" Unit="mm" Min="5" Max="35" Step="1" Decimals="0" Value="{Binding HandleHeightMm, Mode=TwoWay}" ToolTip="Altura total desde el borde superior del cortador hasta la parte más alta del asa."/>
+                                                        <controls:SliderField Title="Grosor del asa" Unit="mm" Min="3" Max="12" Step="0.5" Decimals="1" Value="{Binding HandleDiameterMm, Mode=TwoWay}" ToolTip="Diámetro del tubo del asa. 6–8 mm es cómodo y resistente."/>
+                                                        <controls:SliderField Title="Orientación del puente" Unit="°" Min="0" Max="180" Step="5" Decimals="0" Value="{Binding HandleAngleDeg, Mode=TwoWay}" ToolTip="Gira el puente alrededor del centro. 0° lo orienta de izquierda a derecha."/>
+                                                        <controls:SliderField Title="Anclaje en la pared" Unit="mm" Min="0.3" Max="3" Step="0.1" Decimals="1" Value="{Binding HandleFootLiftMm, Mode=TwoWay}" ToolTip="Cuánto entra el pie del asa dentro de la pared para asegurar la unión."/>
+                                                    </StackPanel>
+                                                    <TextBlock Text="El asa puente cruza la figura por su línea central y apoya sus dos patas sobre la pared. Si la figura es muy estrecha en esa dirección, prueba otro ángulo." Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource CardBorder}" Background="#FF1D1F26">
+                                                <StackPanel>
+                                                    <TextBlock Text="Consejo de impresión" Style="{StaticResource CardTitle}" Margin="0,0,0,4"/>
+                                                    <TextBlock Text="Imprime el cortador con el filo hacia abajo, sin soportes. La placa del sello es un puente interior: con un ancho de hasta 70–80 mm se imprime bien; si es mayor, usa más grosor de placa o añade soportes de árbol solo bajo la placa." Style="{StaticResource HintText}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </TabItem>
+                                </TabControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- ============================== CENTER: VIEWPORT ============================== -->
+                <Grid Grid.Column="1" Background="{StaticResource ViewportGradient}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- toolbar -->
+                    <Border Grid.Row="0" Background="#B8131418" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Padding="16,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TabControl x:Name="ViewTabs" Style="{StaticResource ViewTabControl}" SelectedIndex="0" SelectionChanged="ViewTabs_SelectionChanged">
+                                <TabItem Header="Vista 3D"/>
+                                <TabItem Header="Contorno 2D"/>
+                            </TabControl>
+                            <TextBlock x:Name="ToolbarHint" Grid.Column="1" Text="Arrastra para orbitar  ·  Rueda para zoom  ·  Clic derecho para mover" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" HorizontalAlignment="Stretch" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="12,0"/>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                <ToggleButton x:Name="GridToggle" Style="{StaticResource ToolToggleButton}" IsChecked="True" Click="GridToggle_Click" ToolTip="Mostrar u ocultar la rejilla del suelo">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconGrid}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Rejilla" Margin="6,0,0,0" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <Button Style="{StaticResource GhostButton}" Click="FitView_Click" Margin="2,0,0,0" ToolTip="Centrar la vista (doble clic en el visor)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconFit}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Centrar" Margin="6,0,0,0" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- viewport -->
+                    <Grid Grid.Row="1" x:Name="ViewportHost">
+                        <controls:CutterViewport x:Name="Viewport3DControl"/>
+                        <controls:ContourPreview x:Name="ContourPreviewControl" Visibility="Collapsed"/>
+
+                        <!-- stats overlay -->
+                        <WrapPanel x:Name="StatsPanel" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="18,14,0,0" MaxWidth="470">
+                            <Border Style="{StaticResource StatChip}"><TextBlock x:Name="SizeChipText" Style="{StaticResource StatChipText}" Text="— × — × — mm"/></Border>
+                            <Border Style="{StaticResource StatChip}"><TextBlock x:Name="TriChipText" Style="{StaticResource StatChipText}" Text="0 triángulos"/></Border>
+                            <Border Style="{StaticResource StatChip}"><TextBlock x:Name="VolumeChipText" Style="{StaticResource StatChipText}" Text="0,0 cm³"/></Border>
+                            <Border x:Name="WatertightChip" Style="{StaticResource StatChip}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse x:Name="WatertightDot" Width="7" Height="7" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="WatertightText" Style="{StaticResource StatChipText}" Text="Estanco"/>
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+
+                        <!-- stamp relief quick view (only when the mesh has embossed details) -->
+                        <Button x:Name="ViewReliefButton" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,18,0" Style="{StaticResource SoftButton}" Padding="11,7" Click="ViewRelief_Click" ToolTip="Gira la vista por debajo del filo para ver el relieve del sello (pulsa «Centrar» para volver)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Ver relieve" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFFFD58A"/>
+                                <TextBlock Text=" ⤓" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFD58A"/>
+                            </StackPanel>
+                        </Button>
+
+                        <!-- legend -->
+                        <StackPanel x:Name="ViewLegend" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="20,0,0,16" Orientation="Horizontal">
+                            <Border Background="#B816181D" CornerRadius="9" Padding="10,6" BorderBrush="#55333743" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Style="{StaticResource LegendDot}" Fill="#FFF29E38"/>
+                                    <TextBlock Text="Cuerpo" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,12,0"/>
+                                    <Ellipse x:Name="LegendPlateDot" Style="{StaticResource LegendDot}" Fill="#FF64748B"/>
+                                    <TextBlock x:Name="LegendPlateText" Text="Sello" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,12,0"/>
+                                    <Ellipse x:Name="LegendDetailDot" Style="{StaticResource LegendDot}" Fill="#FFFBE0A6"/>
+                                    <TextBlock x:Name="LegendDetailText" Text="Relieve" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,12,0"/>
+                                    <Ellipse x:Name="LegendHandleDot" Style="{StaticResource LegendDot}" Fill="#FFFFC15C"/>
+                                    <TextBlock x:Name="LegendHandleText" Text="Asa" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- busy indicator -->
+                        <Border x:Name="BusyOverlay" Visibility="Collapsed" Background="#DD131418" BorderBrush="#FF343845" BorderThickness="1" CornerRadius="12" Padding="14,8" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,62,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <ProgressBar IsIndeterminate="True" Width="30" Height="5" Foreground="{StaticResource AccentBrush}" Background="#FF2B2E37" BorderThickness="0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Generando cortador…" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- messages / diagnostics banner -->
+                        <Border x:Name="MessageBanner" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="18,0,18,62" MaxWidth="660" CornerRadius="12" Padding="12,9" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal">
+                                <Path x:Name="MessageIcon" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,9,0"/>
+                                <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="12.5" LineHeight="18" Foreground="{StaticResource TextPrimary}" MaxWidth="600" VerticalAlignment="Center"/>
+                                <Button Style="{StaticResource IconButton}" Width="26" Height="26" Margin="8,0,0,0" Click="DismissBanner_Click" VerticalAlignment="Top" ToolTip="Ocultar aviso">
+                                    <Path Data="{StaticResource IconClose}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="9" Height="9"/>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- empty / onboarding overlay -->
+                        <Grid x:Name="EmptyOverlay" Background="{StaticResource ViewportGradient}">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520" Margin="24">
+                                <Border Width="82" Height="82" CornerRadius="24" Background="{StaticResource LogoGradient}" HorizontalAlignment="Center">
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#F5A524" BlurRadius="36" ShadowDepth="0" Opacity="0.45"/>
+                                    </Border.Effect>
+                                    <Path Data="{StaticResource IconStar}" Fill="#FF1B1408" Stretch="Uniform" Width="42" Height="42" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="Crea cortadores de galletas listos para imprimir" FontFamily="{StaticResource DisplayFont}" FontSize="27" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,26,0,0"/>
+                                <TextBlock Text="Parte de una imagen o de un modelo 3D. Cortador3D calcula la silueta en tu equipo, sin IA: añade pared, filo, reborde, sello y asa, y lo exporta en STL, 3MF u OBJ." Style="{StaticResource HintText}" FontSize="13.5" LineHeight="20" TextAlignment="Center" Margin="10,10,0,0"/>
+                                <UniformGrid Columns="3" Margin="0,24,0,0">
+                                    <Border Background="#FF1D1F26" BorderBrush="#FF2E323D" BorderThickness="1" CornerRadius="12" Padding="12,11" Margin="0,0,6,0">
+                                        <StackPanel>
+                                            <TextBlock Text="01" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"/>
+                                            <TextBlock Text="Importa tu diseño" FontSize="12.5" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                                            <TextBlock Text="PNG, JPG, STL, OBJ o GLB" Style="{StaticResource HintText}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#FF1D1F26" BorderBrush="#FF2E323D" BorderThickness="1" CornerRadius="12" Padding="12,11" Margin="3,0,3,0">
+                                        <StackPanel>
+                                            <TextBlock Text="02" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"/>
+                                            <TextBlock Text="Ajusta el cortador" FontSize="12.5" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                                            <TextBlock Text="Perfil, sello y asa" Style="{StaticResource HintText}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#FF1D1F26" BorderBrush="#FF2E323D" BorderThickness="1" CornerRadius="12" Padding="12,11" Margin="6,0,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="03" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"/>
+                                            <TextBlock Text="Exporta e imprime" FontSize="12.5" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                                            <TextBlock Text="STL, 3MF u OBJ en mm" Style="{StaticResource HintText}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,26,0,0">
+                                    <Button Style="{StaticResource PrimaryButton}" Click="ImportImage_Click" Padding="18,11" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource IconImage}" Stroke="{StaticResource AccentText}" StrokeThickness="1.7" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Importar imagen" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SecondaryButton}" Click="ImportModel_Click" Padding="16,11" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource IconCube}" Stroke="{StaticResource TextPrimary}" StrokeThickness="1.6" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Importar modelo 3D" Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource GhostButton}" Click="LoadExample_Click" Padding="12,11" Content="Cargar ejemplo" Foreground="{StaticResource AccentBrush}"/>
+                                </StackPanel>
+                                <TextBlock Text="También puedes arrastrar y soltar archivos en cualquier parte de la ventana." Style="{StaticResource HintText}" TextAlignment="Center" Margin="0,16,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+
+                    <!-- bottom export bar -->
+                    <Border Grid.Row="2" Background="#F2131418" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,0" Padding="18,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="EXPORTAR" Style="{StaticResource OverlineText}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <Button x:Name="ExportStlButton" Style="{StaticResource PrimaryButton}" Click="ExportStl_Click" Margin="0,0,7,0" ToolTip="Exportar malla binaria STL en milímetros (Ctrl+E)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconDownload}" Stroke="{StaticResource AccentText}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="15" Height="15" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Exportar STL" Margin="7,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="Export3mfButton" Style="{StaticResource SecondaryButton}" Click="Export3Mf_Click" Margin="0,0,7,0" ToolTip="Exportar 3MF con unidades en milímetros">
+                                    <TextBlock Text="3MF" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button x:Name="ExportObjButton" Style="{StaticResource SecondaryButton}" Click="ExportObj_Click" Margin="0,0,7,0" ToolTip="Exportar OBJ en milímetros">
+                                    <TextBlock Text="OBJ" FontWeight="SemiBold"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource GhostButton}" Click="NewProject_Click" ToolTip="Empezar un proyecto nuevo">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconPlus}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="12" Height="12" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Nuevo" Margin="5,0,0,0" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource GhostButton}" Click="OpenProject_Click" ToolTip="Abrir un proyecto guardado (Ctrl+O)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconFolder}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.6" StrokeLineJoin="Round" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Abrir" Margin="6,0,0,0" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource SecondaryButton}" Click="SaveProject_Click" Margin="6,0,0,0" ToolTip="Guardar proyecto (.cortador3d) (Ctrl+S)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconSave}" Stroke="{StaticResource TextPrimary}" StrokeThickness="1.5" StrokeLineJoin="Round" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Guardar proyecto" Margin="6,0,0,0" FontSize="12.5" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ============================== RIGHT: AI ASSISTANT ============================== -->
+                <Border x:Name="AiPanel" Grid.Column="2" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1,0,0,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <!-- header -->
+                        <Grid Margin="16,14,12,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="38" Height="38" CornerRadius="12" Background="#FF2A2545">
+                                <Path Data="{StaticResource IconSparkle}" Fill="{StaticResource AiBrush}" Stretch="Uniform" Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="11,0,6,0" VerticalAlignment="Center">
+                                <TextBlock Text="Asistente IA" FontFamily="{StaticResource DisplayFont}" FontSize="15.5" FontWeight="SemiBold"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                    <Ellipse x:Name="AiStatusDot" Width="7" Height="7" Fill="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="AiStatusText" Text="Conectando…" FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis" MaxWidth="220" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource IconButton}" Click="OpenAiSettings_Click" ToolTip="Ajustes de conexión de IA">
+                                    <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Button>
+                                <Button Style="{StaticResource IconButton}" Click="ToggleAiPanel_Click" ToolTip="Ocultar asistente">
+                                    <Path Data="{StaticResource IconChevronRight}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="11" Height="11"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- project context card -->
+                        <Border Grid.Row="1" Background="#FF21232A" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1" CornerRadius="10" Padding="11,8" Margin="14,0,14,8">
+                            <StackPanel>
+                                <TextBlock Text="CONTEXTO QUE VE EL ASISTENTE" Style="{StaticResource OverlineText}" FontSize="9.5"/>
+                                <TextBlock x:Name="AiContextText" Text="Aún no hay ningún diseño cargado." FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0" LineHeight="16"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- messages -->
+                        <ScrollViewer x:Name="AiScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,0,0">
+                            <StackPanel x:Name="AiMessagesPanel" Margin="14,4,12,10"/>
+                        </ScrollViewer>
+
+                        <!-- composer -->
+                        <StackPanel Grid.Row="3" Margin="14,6,14,12">
+                            <WrapPanel x:Name="AiSuggestionsPanel" Margin="0,0,0,7">
+                                <Button Style="{StaticResource ChipButton}" Content="Recomiéndame parámetros" Click="AiSuggestion_Click" Tag="Recomiéndame parámetros para este cortador según el diseño actual." Margin="0,0,6,6"/>
+                                <Button Style="{StaticResource ChipButton}" Content="¿Es imprimible?" Click="AiSuggestion_Click" Tag="Revisa si este cortador es imprimible y detecta posibles problemas o mejoras." Margin="0,0,6,6"/>
+                                <Button Style="{StaticResource ChipButton}" Content="Añade un asa" Click="AiSuggestion_Click" Tag="Añade un asa puente al cortador con parámetros sensatos." Margin="0,0,6,6"/>
+                                <Button Style="{StaticResource ChipButton}" Content="Activa el sello" Click="AiSuggestion_Click" Tag="Activa el sello y configura el relieve para estampar el dibujo." Margin="0,0,6,6"/>
+                            </WrapPanel>
+                            <Border Background="#FF1B1D23" BorderBrush="#FF383C49" BorderThickness="1" CornerRadius="14" Padding="4,4,4,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid>
+                                        <TextBox x:Name="AiInputBox" Style="{StaticResource AppTextBox}" Background="Transparent" BorderThickness="0" Padding="10,9" MinHeight="42" MaxHeight="130" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" TextChanged="AiInputBox_TextChanged" PreviewKeyDown="AiInputBox_PreviewKeyDown"/>
+                                        <TextBlock x:Name="AiPlaceholder" Text="Pregúntame lo que quieras…" FontSize="13" Foreground="{StaticResource TextMuted}" Margin="12,10,0,0" IsHitTestVisible="False"/>
+                                    </Grid>
+                                    <Button x:Name="AiSendButton" Grid.Column="1" Width="40" Height="40" VerticalAlignment="Bottom" Click="AiSend_Click" Cursor="Hand" ToolTip="Enviar mensaje (Enter)" BorderThickness="0" Background="Transparent">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Width="40" Height="40" CornerRadius="12" Background="{StaticResource AccentGradient}">
+                                                    <Path Data="{StaticResource IconSend}" Stroke="{StaticResource AccentText}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.9"/></Trigger>
+                                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.75"/></Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.35"/></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </Grid>
+                            </Border>
+                            <TextBlock x:Name="AiFooterText" Text="Enter envía · Shift+Enter hace un salto de línea" Style="{StaticResource HintText}" FontSize="10.5" Margin="4,6,0,0" TextAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ============================== TOAST ============================== -->
+            <Border x:Name="Toast" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,414,86" Background="#FF242730" BorderBrush="#FF3B4050" BorderThickness="1" CornerRadius="12" Padding="14,10" MaxWidth="480">
+                <Border.Effect>
+                    <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="4" Opacity="0.4"/>
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="28" Height="28" CornerRadius="8" Background="{StaticResource SuccessSoft}">
+                        <Path x:Name="ToastIcon" Data="{StaticResource IconCheck}" Stroke="{StaticResource SuccessBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock x:Name="ToastText" Text="Listo" FontSize="12.5" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="310" Margin="10,0,8,0"/>
+                    <Button x:Name="ToastActionButton" Style="{StaticResource SoftButton}" Content="Abrir carpeta" Padding="10,5" FontSize="11.5" Click="ToastAction_Click" VerticalAlignment="Center"/>
+                    <Button Style="{StaticResource IconButton}" Width="28" Height="28" Click="ToastClose_Click" Margin="4,0,0,0" ToolTip="Cerrar aviso">
+                        <Path Data="{StaticResource IconClose}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="9" Height="9"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- ============================== AI SETTINGS MODAL ============================== -->
+            <Grid x:Name="ModalOverlay" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed" Background="#C4090A0D">
+                <Border Width="560" Background="#FF1B1D23" BorderBrush="#FF363B48" BorderThickness="1" CornerRadius="18" Padding="24,22,24,20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="40" ShadowDepth="8" Opacity="0.5"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CloseAiSettings_Click" ToolTip="Cerrar">
+                                <Path Data="{StaticResource IconClose}" Stroke="{StaticResource TextSecondary}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="11" Height="11"/>
+                            </Button>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="34" Height="34" CornerRadius="10" Background="#FF2A2545">
+                                    <Path Data="{StaticResource IconSparkle}" Fill="{StaticResource AiBrush}" Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Conexión con el asistente" FontFamily="{StaticResource DisplayFont}" FontSize="17" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Elige cómo quieres conectar Cortador3D con la IA." Style="{StaticResource HintText}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <UniformGrid Columns="2" Margin="0,18,0,0">
+                            <RadioButton x:Name="ProviderOpenCodeRadio" Style="{StaticResource ChoiceRadio}" GroupName="AiProvider" Content="OpenCode local (recomendado)" Checked="ProviderRadio_Checked" Margin="0,0,5,0"/>
+                            <RadioButton x:Name="ProviderOpenAiRadio" Style="{StaticResource ChoiceRadio}" GroupName="AiProvider" Content="API compatible con OpenAI" Checked="ProviderRadio_Checked" Margin="5,0,0,0"/>
+                        </UniformGrid>
+
+                        <!-- OpenCode panel -->
+                        <StackPanel x:Name="OpenCodePanel" Margin="0,16,0,0">
+                            <TextBlock Text="Cortador3D detecta tu instalación de OpenCode, inicia un servidor local privado en 127.0.0.1 y usa un modelo de chat del catálogo integrado (normalmente DeepSeek V4.1 Flash de OpenCode). Las consultas son sin herramientas: el asistente solo conversa y nunca modifica archivos. No necesitas introducir claves." Style="{StaticResource HintText}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Ruta de opencode-cli.exe (opcional, se detecta sola)" Style="{StaticResource FieldLabel}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="CliPathBox" Style="{StaticResource AppTextBox}" Height="38"/>
+                                <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="Examinar…" Click="BrowseCli_Click" Margin="8,0,0,0"/>
+                            </Grid>
+                            <Border x:Name="OpenCodeStatusBox" Background="#FF1A1C22" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,12,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse x:Name="OpenCodeStatusDot" Width="8" Height="8" Fill="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <StackPanel>
+                                        <TextBlock x:Name="OpenCodeStatusTitle" Text="Sin comprobar" FontSize="12.5" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="OpenCodeStatusDetail" Text="Pulsa «Probar conexión» para iniciar OpenCode." Style="{StaticResource HintText}" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- OpenAI panel -->
+                        <StackPanel x:Name="OpenAiPanel" Margin="0,16,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Usa cualquier servicio compatible con la API de chat de OpenAI (OpenAI, OpenRouter, LM Studio, Ollama con /v1, etc.). La configuración se guarda solo en este equipo." Style="{StaticResource HintText}" Margin="0,0,0,12"/>
+                            <TextBlock Text="URL base" Style="{StaticResource FieldLabel}"/>
+                            <TextBox x:Name="BaseUrlBox" Style="{StaticResource AppTextBox}" Height="38" Margin="0,0,0,10"/>
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,5,0">
+                                    <TextBlock Text="Modelo" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="ModelBox" Style="{StaticResource AppTextBox}" Height="38"/>
+                                </StackPanel>
+                                <StackPanel Margin="5,0,0,0">
+                                    <TextBlock Text="Clave API" Style="{StaticResource FieldLabel}"/>
+                                    <Border Background="{StaticResource BgInput}" BorderBrush="{StaticResource BorderBrushMain}" BorderThickness="1" CornerRadius="9" Height="38">
+                                        <PasswordBox x:Name="ApiKeyBox" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextPrimary}" CaretBrush="{StaticResource AccentBrush}" Padding="10,8" FontFamily="{StaticResource AppFont}" FontSize="13" VerticalContentAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
+                            </UniformGrid>
+                            <TextBlock Text="Ejemplos: https://api.openai.com/v1 · gpt-4o-mini  |  http://127.0.0.1:1234/v1 (LM Studio) · tu-modelo-local" Style="{StaticResource HintText}" Margin="0,8,0,0"/>
+                        </StackPanel>
+
+                        <Border x:Name="AiTestStatusBox" Visibility="Collapsed" Background="#FF1A1C22" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,14,0,0">
+                            <TextBlock x:Name="AiTestStatusText" Text="" FontSize="12.5" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <DockPanel Margin="0,20,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Guardar y conectar" Click="SaveAiSettings_Click" Margin="8,0,0,0" Padding="18,10"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="Probar conexión" Click="TestAi_Click" Padding="14,10"/>
+                            <TextBlock Text="Puedes cambiar esto cuando quieras." Style="{StaticResource HintText}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

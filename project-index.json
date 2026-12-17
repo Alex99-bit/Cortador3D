@@ -1,0 +1,809 @@
+{
+  "schemaVersion": 1,
+  "project": "Cortador3D Studio",
+  "version": "1.0.0",
+  "indexedAt": "2026-12-17T04:02:40.129Z",
+  "root": "E:\\Docs II\\Cortador3D",
+  "stack": {
+    "language": "C#",
+    "framework": ".NET 9 / WPF",
+    "targetFramework": "net9.0-windows",
+    "platform": "Windows x64",
+    "packages": [
+      "Clipper2 2.0.0"
+    ],
+    "tests": "console harness (Cortador3D.Tests)"
+  },
+  "generation": {
+    "usesAI": false,
+    "deterministic": true,
+    "entryService": "Cortador3D.Services.CutterBuilder.Build",
+    "inputs": [
+      "png/jpg/bmp/gif/tif image",
+      "stl/obj/glb 3D model"
+    ],
+    "outputs": [
+      "stl",
+      "3mf",
+      "obj"
+    ],
+    "usesNetwork": false
+  },
+  "assistant": {
+    "optional": true,
+    "lazyStart": true,
+    "defaultProvider": "opencode-local",
+    "fallbackProvider": "openai-compatible",
+    "usesTools": false,
+    "entryFiles": [
+      "src/Cortador3D/MainWindow.Ai.cs",
+      "src/Cortador3D/Services/AiService.cs"
+    ]
+  },
+  "tests": [
+    {
+      "name": "Perfil: estilos de filo y rebordes",
+      "method": "TestProfiles"
+    },
+    {
+      "name": "Barrido circular con reborde superior",
+      "method": "TestCircleDefault"
+    },
+    {
+      "name": "Barrido: reborde inferior, sin reborde",
+      "method": "TestFlangeOptions"
+    },
+    {
+      "name": "Estrella con asa puente",
+      "method": "TestStarHandle"
+    },
+    {
+      "name": "Donut (hueco) con sello y relieve",
+      "method": "TestDonutStamp"
+    },
+    {
+      "name": "Sello: líneas de relieve dentro de la placa",
+      "method": "TestStampDetails"
+    },
+    {
+      "name": "Imagen sintética: silueta + detalles",
+      "method": "TestImagePipeline"
+    },
+    {
+      "name": "Muestras incluidas: clásico, sello, asa y Sobel",
+      "method": "TestSampleAssets"
+    },
+    {
+      "name": "Sello automático (line art, icono relleno, ilustración)",
+      "method": "TestAutoStampModes"
+    },
+    {
+      "name": "Fondo automático (transparencia y fondo de color)",
+      "method": "TestAutoBackground"
+    },
+    {
+      "name": "Sello: exportación boca abajo sin soportes",
+      "method": "TestFlipStampExport"
+    },
+    {
+      "name": "Modelo: proyección STL/OBJ/GLB",
+      "method": "TestModelPipeline"
+    },
+    {
+      "name": "Exportación STL/OBJ/3MF",
+      "method": "TestExports"
+    },
+    {
+      "name": "Proyecto: guardar y cargar",
+      "method": "TestProjectRoundtrip"
+    },
+    {
+      "name": "Casos límite y errores controlados",
+      "method": "TestEdgeCases"
+    }
+  ],
+  "counts": {
+    "files": 50,
+    "csharpFiles": 23,
+    "csharpLines": 7348,
+    "symbols": 45
+  },
+  "keyFiles": [
+    {
+      "path": "src/Cortador3D/MainWindow.xaml",
+      "role": "Main window layout, dark theme UI, panels, overlays, dialogs"
+    },
+    {
+      "path": "src/Cortador3D/MainWindow.xaml.cs",
+      "role": "App state, source import, debounced rebuild, export, project I/O, UI sync"
+    },
+    {
+      "path": "src/Cortador3D/MainWindow.Ai.cs",
+      "role": "Lazy AI chat, message bubbles, applying JSON patches, AI settings modal"
+    },
+    {
+      "path": "src/Cortador3D/MainWindow.Dev.cs",
+      "role": "Screenshot automation + AI readiness wait for dev args"
+    },
+    {
+      "path": "src/Cortador3D/Models/CutterConfig.cs",
+      "role": "All cutter options, enums, defaults, AI partial patch application"
+    },
+    {
+      "path": "src/Cortador3D/Models/Geometry.cs",
+      "role": "V2/V3, Loop2, ShapeData, MeshData, stats/validation models"
+    },
+    {
+      "path": "src/Cortador3D/Services/ImageShapeExtractor.cs",
+      "role": "Image pixels -> mask -> contours -> detail centre lines; Auto background & Auto relief heuristics"
+    },
+    {
+      "path": "src/Cortador3D/Services/MaskOps.cs",
+      "role": "Otsu, morphology, fill holes, components, Sobel, Zhang-Suen skeletonization, skeleton tracing"
+    },
+    {
+      "path": "src/Cortador3D/Services/ContourTracer.cs",
+      "role": "Marching squares closed-loop contour tracing"
+    },
+    {
+      "path": "src/Cortador3D/Services/ModelShapeExtractor.cs",
+      "role": "STL/OBJ/GLB import, projection, scanline rasterization"
+    },
+    {
+      "path": "src/Cortador3D/Services/CutterBuilder.cs",
+      "role": "Profile construction, rail validation/collapse, plate + reliefs, bridge handle, print advice, mesh validation"
+    },
+    {
+      "path": "src/Cortador3D/Services/MeshBuilder.cs",
+      "role": "Closed profile sweep, tube sweep, polygon-with-holes extrusion"
+    },
+    {
+      "path": "src/Cortador3D/Services/PolygonOps.cs",
+      "role": "Area, containment, Chaikin, RDP, simplicity checks, ribbon builder, miter vectors"
+    },
+    {
+      "path": "src/Cortador3D/Services/Exporters.cs",
+      "role": "STL/OBJ/3MF export, ForUpsideDownPrint proper rotation"
+    },
+    {
+      "path": "src/Cortador3D/Services/ProjectStore.cs",
+      "role": "Project JSON (.cortador3d), app data paths"
+    },
+    {
+      "path": "src/Cortador3D/Services/AiService.cs",
+      "role": "Lazy OpenCode local server + stateless generate/text, OpenAI-compatible fallback"
+    }
+  ],
+  "files": [
+    {
+      "path": ".gitignore",
+      "kind": "file",
+      "lines": 8,
+      "bytes": 47
+    },
+    {
+      "path": "Cortador3D Studio.lnk",
+      "kind": "lnk",
+      "lines": 0,
+      "bytes": 1367
+    },
+    {
+      "path": "Cortador3D.sln",
+      "kind": "sln",
+      "lines": 37,
+      "bytes": 1993
+    },
+    {
+      "path": "README.md",
+      "kind": "md",
+      "lines": 173,
+      "bytes": 16127
+    },
+    {
+      "path": "docs/captura-2d-sello.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 339146
+    },
+    {
+      "path": "docs/captura-3d-ia.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 327365
+    },
+    {
+      "path": "docs/captura-perfil.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 270595
+    },
+    {
+      "path": "docs/captura-principal.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 327365
+    },
+    {
+      "path": "docs/captura-sello.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 270574
+    },
+    {
+      "path": "samples/corazon.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 22697
+    },
+    {
+      "path": "samples/estrella.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 29770
+    },
+    {
+      "path": "samples/galleta.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 30540
+    },
+    {
+      "path": "samples/modelo_estrella.stl",
+      "kind": "stl",
+      "lines": 0,
+      "bytes": 3084
+    },
+    {
+      "path": "src/Cortador3D/App.xaml",
+      "kind": "xaml",
+      "lines": 13,
+      "bytes": 532
+    },
+    {
+      "path": "src/Cortador3D/App.xaml.cs",
+      "kind": "cs",
+      "lines": 14,
+      "bytes": 217
+    },
+    {
+      "path": "src/Cortador3D/AssemblyInfo.cs",
+      "kind": "cs",
+      "lines": 11,
+      "bytes": 643
+    },
+    {
+      "path": "src/Cortador3D/Assets/Samples/corazon.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 22697
+    },
+    {
+      "path": "src/Cortador3D/Assets/Samples/estrella.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 29770
+    },
+    {
+      "path": "src/Cortador3D/Assets/Samples/galleta.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 30540
+    },
+    {
+      "path": "src/Cortador3D/Assets/Samples/modelo_estrella.stl",
+      "kind": "stl",
+      "lines": 0,
+      "bytes": 3084
+    },
+    {
+      "path": "src/Cortador3D/Assets/app.ico",
+      "kind": "ico",
+      "lines": 0,
+      "bytes": 30945
+    },
+    {
+      "path": "src/Cortador3D/Assets/app_icon_256.png",
+      "kind": "png",
+      "lines": 0,
+      "bytes": 18201
+    },
+    {
+      "path": "src/Cortador3D/Controls/ContourPreview.cs",
+      "kind": "cs",
+      "lines": 179,
+      "bytes": 10264
+    },
+    {
+      "path": "src/Cortador3D/Controls/CutterViewport.xaml",
+      "kind": "xaml",
+      "lines": 16,
+      "bytes": 774
+    },
+    {
+      "path": "src/Cortador3D/Controls/CutterViewport.xaml.cs",
+      "kind": "cs",
+      "lines": 333,
+      "bytes": 14255
+    },
+    {
+      "path": "src/Cortador3D/Controls/ProfilePreview.cs",
+      "kind": "cs",
+      "lines": 100,
+      "bytes": 5120
+    },
+    {
+      "path": "src/Cortador3D/Controls/SliderField.xaml",
+      "kind": "xaml",
+      "lines": 33,
+      "bytes": 2385
+    },
+    {
+      "path": "src/Cortador3D/Controls/SliderField.xaml.cs",
+      "kind": "cs",
+      "lines": 115,
+      "bytes": 5404
+    },
+    {
+      "path": "src/Cortador3D/Cortador3D.csproj",
+      "kind": "csproj",
+      "lines": 31,
+      "bytes": 954
+    },
+    {
+      "path": "src/Cortador3D/MainWindow.Ai.cs",
+      "kind": "cs",
+      "lines": 588,
+      "bytes": 25028
+    },
+    {
+      "path": "src/Cortador3D/MainWindow.Dev.cs",
+      "kind": "cs",
+      "lines": 49,
+      "bytes": 1688
+    },
+    {
+      "path": "src/Cortador3D/MainWindow.xaml",
+      "kind": "xaml",
+      "lines": 749,
+      "bytes": 78829
+    },
+    {
+      "path": "src/Cortador3D/MainWindow.xaml.cs",
+      "kind": "cs",
+      "lines": 1130,
+      "bytes": 48486
+    },
+    {
+      "path": "src/Cortador3D/Models/CutterConfig.cs",
+      "kind": "cs",
+      "lines": 404,
+      "bytes": 17564
+    },
+    {
+      "path": "src/Cortador3D/Models/Geometry.cs",
+      "kind": "cs",
+      "lines": 255,
+      "bytes": 8788
+    },
+    {
+      "path": "src/Cortador3D/Services/AiService.cs",
+      "kind": "cs",
+      "lines": 580,
+      "bytes": 28990
+    },
+    {
+      "path": "src/Cortador3D/Services/ContourTracer.cs",
+      "kind": "cs",
+      "lines": 117,
+      "bytes": 4839
+    },
+    {
+      "path": "src/Cortador3D/Services/CutterBuilder.cs",
+      "kind": "cs",
+      "lines": 539,
+      "bytes": 25925
+    },
+    {
+      "path": "src/Cortador3D/Services/Exporters.cs",
+      "kind": "cs",
+      "lines": 108,
+      "bytes": 5767
+    },
+    {
+      "path": "src/Cortador3D/Services/ImageShapeExtractor.cs",
+      "kind": "cs",
+      "lines": 503,
+      "bytes": 22985
+    },
+    {
+      "path": "src/Cortador3D/Services/MaskOps.cs",
+      "kind": "cs",
+      "lines": 417,
+      "bytes": 15765
+    },
+    {
+      "path": "src/Cortador3D/Services/MeshBuilder.cs",
+      "kind": "cs",
+      "lines": 261,
+      "bytes": 10973
+    },
+    {
+      "path": "src/Cortador3D/Services/ModelShapeExtractor.cs",
+      "kind": "cs",
+      "lines": 397,
+      "bytes": 19904
+    },
+    {
+      "path": "src/Cortador3D/Services/PolygonOps.cs",
+      "kind": "cs",
+      "lines": 290,
+      "bytes": 10528
+    },
+    {
+      "path": "src/Cortador3D/Services/ProjectStore.cs",
+      "kind": "cs",
+      "lines": 74,
+      "bytes": 2379
+    },
+    {
+      "path": "src/Cortador3D/Themes/Theme.xaml",
+      "kind": "xaml",
+      "lines": 695,
+      "bytes": 44661
+    },
+    {
+      "path": "src/Cortador3D/app.manifest",
+      "kind": "manifest",
+      "lines": 25,
+      "bytes": 1109
+    },
+    {
+      "path": "tests/Cortador3D.Tests/Cortador3D.Tests.csproj",
+      "kind": "csproj",
+      "lines": 16,
+      "bytes": 380
+    },
+    {
+      "path": "tests/Cortador3D.Tests/Program.cs",
+      "kind": "cs",
+      "lines": 672,
+      "bytes": 41270
+    },
+    {
+      "path": "tests/Cortador3D.Tests/SampleGenerator.cs",
+      "kind": "cs",
+      "lines": 212,
+      "bytes": 11280
+    }
+  ],
+  "symbols": [
+    {
+      "name": "App",
+      "kind": "class",
+      "namespace": "Cortador3D",
+      "file": "src/Cortador3D/App.xaml.cs",
+      "line": 10
+    },
+    {
+      "name": "ContourPreview",
+      "kind": "class",
+      "namespace": "Cortador3D.Controls",
+      "file": "src/Cortador3D/Controls/ContourPreview.cs",
+      "line": 9
+    },
+    {
+      "name": "CutterViewport",
+      "kind": "class",
+      "namespace": "Cortador3D.Controls",
+      "file": "src/Cortador3D/Controls/CutterViewport.xaml.cs",
+      "line": 11
+    },
+    {
+      "name": "ProfilePreview",
+      "kind": "class",
+      "namespace": "Cortador3D.Controls",
+      "file": "src/Cortador3D/Controls/ProfilePreview.cs",
+      "line": 10
+    },
+    {
+      "name": "SliderField",
+      "kind": "class",
+      "namespace": "Cortador3D.Controls",
+      "file": "src/Cortador3D/Controls/SliderField.xaml.cs",
+      "line": 8
+    },
+    {
+      "name": "MainWindow",
+      "kind": "class",
+      "namespace": "Cortador3D",
+      "file": "src/Cortador3D/MainWindow.Ai.cs",
+      "line": 15
+    },
+    {
+      "name": "MainWindow",
+      "kind": "class",
+      "namespace": "Cortador3D",
+      "file": "src/Cortador3D/MainWindow.Dev.cs",
+      "line": 8
+    },
+    {
+      "name": "SourceKind",
+      "kind": "enum",
+      "namespace": "Cortador3D",
+      "file": "src/Cortador3D/MainWindow.xaml.cs",
+      "line": 19
+    },
+    {
+      "name": "MainWindow",
+      "kind": "class",
+      "namespace": "Cortador3D",
+      "file": "src/Cortador3D/MainWindow.xaml.cs",
+      "line": 21
+    },
+    {
+      "name": "BackgroundMode",
+      "kind": "enum",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 7
+    },
+    {
+      "name": "EdgeStyle",
+      "kind": "enum",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 16
+    },
+    {
+      "name": "FlangePosition",
+      "kind": "enum",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 24
+    },
+    {
+      "name": "DetailMode",
+      "kind": "enum",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 30
+    },
+    {
+      "name": "ProjectionAxis",
+      "kind": "enum",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 38
+    },
+    {
+      "name": "HandleType",
+      "kind": "enum",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 45
+    },
+    {
+      "name": "EnumDisplay",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 57
+    },
+    {
+      "name": "CutterConfig",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/CutterConfig.cs",
+      "line": 75
+    },
+    {
+      "name": "Loop2",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 32
+    },
+    {
+      "name": "PolyWithHoles",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 104
+    },
+    {
+      "name": "ShapeData",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 118
+    },
+    {
+      "name": "RegionKind",
+      "kind": "enum",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 130
+    },
+    {
+      "name": "Triangle3",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 139
+    },
+    {
+      "name": "MeshData",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 147
+    },
+    {
+      "name": "MeshValidation",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 222
+    },
+    {
+      "name": "BuildStats",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 232
+    },
+    {
+      "name": "BuildResult",
+      "kind": "class",
+      "namespace": "Cortador3D.Models",
+      "file": "src/Cortador3D/Models/Geometry.cs",
+      "line": 247
+    },
+    {
+      "name": "AiSettings",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/AiService.cs",
+      "line": 14
+    },
+    {
+      "name": "AiSettingsStore",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/AiService.cs",
+      "line": 29
+    },
+    {
+      "name": "AiReply",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/AiService.cs",
+      "line": 51
+    },
+    {
+      "name": "AiService",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/AiService.cs",
+      "line": 64
+    },
+    {
+      "name": "ContourTracer",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ContourTracer.cs",
+      "line": 6
+    },
+    {
+      "name": "CutterBuilder",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/CutterBuilder.cs",
+      "line": 9
+    },
+    {
+      "name": "Exporters",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/Exporters.cs",
+      "line": 9
+    },
+    {
+      "name": "BitmapData",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ImageShapeExtractor.cs",
+      "line": 10
+    },
+    {
+      "name": "ImageShapeExtractor",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ImageShapeExtractor.cs",
+      "line": 17
+    },
+    {
+      "name": "MaskOps",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/MaskOps.cs",
+      "line": 6
+    },
+    {
+      "name": "MeshBuilder",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/MeshBuilder.cs",
+      "line": 7
+    },
+    {
+      "name": "TriMesh",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ModelShapeExtractor.cs",
+      "line": 11
+    },
+    {
+      "name": "ModelShapeExtractor",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ModelShapeExtractor.cs",
+      "line": 18
+    },
+    {
+      "name": "PolygonOps",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/PolygonOps.cs",
+      "line": 5
+    },
+    {
+      "name": "ProjectFile",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ProjectStore.cs",
+      "line": 8
+    },
+    {
+      "name": "ProjectStore",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ProjectStore.cs",
+      "line": 17
+    },
+    {
+      "name": "AppPaths",
+      "kind": "class",
+      "namespace": "Cortador3D.Services",
+      "file": "src/Cortador3D/Services/ProjectStore.cs",
+      "line": 51
+    },
+    {
+      "name": "Program",
+      "kind": "class",
+      "namespace": "Cortador3D.Tests",
+      "file": "tests/Cortador3D.Tests/Program.cs",
+      "line": 13
+    },
+    {
+      "name": "SampleGenerator",
+      "kind": "class",
+      "namespace": "Cortador3D.Tests",
+      "file": "tests/Cortador3D.Tests/SampleGenerator.cs",
+      "line": 11
+    }
+  ],
+  "commands": {
+    "build": "dotnet build Cortador3D.sln",
+    "test": "tests\\Cortador3D.Tests\\bin\\Debug\\net9.0-windows\\Cortador3D.Tests.exe",
+    "run": "dotnet run --project src\\Cortador3D\\Cortador3D.csproj",
+    "publish": "dotnet publish src\\Cortador3D\\Cortador3D.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o dist\\Cortador3D"
+  },
+  "outputs": {
+    "exe": "dist/Cortador3D/Cortador3D.exe",
+    "zip": "dist/Cortador3D-Studio-1.0-win-x64.zip",
+    "shortcut": "Cortador3D Studio.lnk",
+    "docs": "README.md",
+    "samples": "samples/"
+  }
+}

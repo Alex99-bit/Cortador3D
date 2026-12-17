@@ -1,0 +1,73 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Cortador3D.Models;
+
+namespace Cortador3D.Services;
+
+public sealed class ProjectFile
+{
+    public int Version { get; set; } = 1;
+    /// <summary>"image", "model" or "none".</summary>
+    public string SourceType { get; set; } = "none";
+    public string SourcePath { get; set; } = "";
+    public CutterConfig Config { get; set; } = new();
+}
+
+public static class ProjectStore
+{
+    public const string Extension = ".cortador3d";
+    private static readonly JsonSerializerOptions Options = CreateOptions();
+
+    private static JsonSerializerOptions CreateOptions()
+    {
+        var o = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        };
+        o.Converters.Add(new JsonStringEnumConverter());
+        return o;
+    }
+
+    public static void Save(string path, ProjectFile project)
+    {
+        File.WriteAllText(path, JsonSerializer.Serialize(project, Options), new System.Text.UTF8Encoding(false));
+    }
+
+    public static ProjectFile Load(string path)
+    {
+        var json = File.ReadAllText(path);
+        var project = JsonSerializer.Deserialize<ProjectFile>(json, Options) ?? throw new InvalidDataException("El archivo de proyecto está vacío o no es válido.");
+        project.Config ??= new CutterConfig();
+        // Ensure all defaults exist when loading projects from older versions.
+        var defaults = new CutterConfig();
+        if (project.Config.TargetWidthMm <= 0) project.Config.TargetWidthMm = defaults.TargetWidthMm;
+        return project;
+    }
+}
+
+public static class AppPaths
+{
+    public static string DataDir
+    {
+        get
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Cortador3D");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    public static string SettingsFile => Path.Combine(DataDir, "settings.json");
+    public static string ExportsDir
+    {
+        get
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Cortador3D", "Exportaciones");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+}
