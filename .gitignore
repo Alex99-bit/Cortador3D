@@ -1,7 +1,40 @@
+# Builds
 bin/
 obj/
+dist/
+TestResults/
+
+# IDE / Visual Studio
 .vs/
+.idea/
+.vscode/
 *.user
 *.suo
+*.DotSettings.user
+
+# Logs y temporales
 *.log
-TestResults/
+*.tmp
+*.temp
+*.bak
+*.cache
+
+# Proyectos y exportaciones generadas
+*.cortador3d
+*.stl
+*.3mf
+*.obj
+!samples/*.stl
+!src/Cortador3D/Assets/Samples/*.stl
+
+# Ajustes locales / secretos
+settings.json
+*.secrets.json
+appsettings.*.local.json
+.env
+.env.local
+
+# Sistema operativo
+Thumbs.db
+desktop.ini
+.DS_Store
