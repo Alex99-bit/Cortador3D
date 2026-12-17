@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Cortador3D.Launcher</AssemblyName>
+    <RootNamespace>Cortador3D.Launcher</RootNamespace>
+    <Product>Cortador3D Studio Launcher</Product>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>..\Cortador3D\Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+</Project>

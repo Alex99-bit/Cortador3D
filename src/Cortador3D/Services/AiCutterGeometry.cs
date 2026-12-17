@@ -96,7 +96,9 @@ public static class AiCutterGeometry
             psi.ArgumentList.Add("--archived");
             psi.ArgumentList.Add("--title");
             psi.ArgumentList.Add("Cortador3D AI geometry");
-            string model = (modelOverride ?? Environment.GetEnvironmentVariable("CORTADOR3D_AI_MODEL"))?.Trim() ?? "";
+            string model = (modelOverride ?? settings.OpenCodeGeometryModel)?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(model))
+                model = Environment.GetEnvironmentVariable("CORTADOR3D_AI_MODEL")?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(model)) model = "opencode/deepseek-v4.1-flash";
             psi.ArgumentList.Add("--model");
             psi.ArgumentList.Add(model);
@@ -104,7 +106,7 @@ public static class AiCutterGeometry
             psi.ArgumentList.Add(attachedPath);
             psi.ArgumentList.Add(prompt);
 
-            Log($"START cli={cli} args={psi.ArgumentList.Count} model={modelOverride ?? ""} promptChars={prompt.Length}");
+            Log($"START cli={cli} args={psi.ArgumentList.Count} model={model} promptChars={prompt.Length}");
             var agentText = new StringBuilder();
             var stderr = new StringBuilder();
             string? jsonError = null;
@@ -265,28 +267,29 @@ public static class AiCutterGeometry
         string kind = ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff" ? "imagen" : "modelo 3D";
         var sb = new StringBuilder();
         sb.AppendLine("Eres un diseñador experto de geometría 2D para cortadores de galletas imprimibles en 3D.");
-        sb.AppendLine($"Tienes adjunta la fuente «{attachedFileName}» ({kind}). Mírala directamente con tu visión.");
-        sb.AppendLine("NO uses herramientas, NO ejecutes shell, Python ni scripts, y NO navegues por la web. Responde de forma directa y rápida.");
+        sb.AppendLine($"Tienes adjunta la fuente «{attachedFileName}» ({kind}). Analiza visualmente la fuente adjunta; no la sustituyas por una forma que solo se parezca al tema.");
+        sb.AppendLine("NO uses herramientas, NO ejecutes shell, Python ni scripts, y NO navegues por la web.");
         sb.AppendLine();
         sb.AppendLine("Responde ÚNICAMENTE con el código SVG completo, sin markdown, sin explicaciones y sin texto antes o después.");
         sb.AppendLine("CONTRATO OBLIGATORIO DEL SVG:");
         sb.AppendLine("- Un único elemento <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100mm\" height=\"100mm\" viewBox=\"0 0 100 100\"> ... </svg>.");
-        sb.AppendLine("- Grupo <g id=\"silhouette\" fill=\"#000\" fill-rule=\"evenodd\"> ... </g>: silueta cerrada de la figura principal (el objeto que será el cortador).");
-        sb.AppendLine("  * Usa <path> con curvas suaves C/Q o muchos puntos, <polygon>, <circle>, <ellipse> o <rect> cerrados.");
-        sb.AppendLine("  * Representa los huecos (agujeros, letras O/A/D, donas) como subpaths cerrados dentro de silhouette.");
-        sb.AppendLine("  * No incluyas el fondo ni ruido; limpia la silueta manteniendo las proporciones de la figura.");
-        sb.AppendLine("- Grupo <g id=\"detail\" fill=\"none\" stroke=\"#000\" stroke-width=\"0.6\"> ... </g>: OBLIGATORIO siempre que la imagen tenga cualquier detalle interior visible (ojos, boca, cejas, pliegues, textos, dibujos, líneas interiores, contornos de zonas de color).");
-        sb.AppendLine("  * Incluye TODOS los detalles interiores de la imagen como líneas centrales ABIERTAS (sin Z) con curvas suaves C/Q o líneas; no los resumas ni los omitas.");
-        sb.AppendLine("  * Las líneas deben quedar dentro de la silueta y en la misma posición relativa que en la imagen original. Se usarán como relieve del sello.");
-        sb.AppendLine("  * Incluye los detalles SIEMPRE, aunque StampEnabled sea false; la app los ignorará si el sello está apagado.");
-        sb.AppendLine("  * Solo deja el grupo vacío si la figura no tiene absolutamente ningún detalle interior.");
+        sb.AppendLine("- Grupo <g id=\"silhouette\" fill=\"#000\" fill-rule=\"evenodd\"> ... </g>: reproduce el contorno exterior del objeto principal, no el fondo, la sombra ni el marco de la foto.");
+        sb.AppendLine("  * Sigue la forma y proporciones observables. Conserva puntas, entrantes, apéndices y asimetrías que se distingan; no conviertas la figura en un icono genérico.");
+        sb.AppendLine("  * Usa <path> cerrado con curvas C/Q o suficientes puntos, <polygon>, <circle>, <ellipse> o <rect>.");
+        sb.AppendLine("  * Incluye como huecos solo aberturas que realmente atraviesan la figura. No conviertas sombras, manchas ni detalles dibujados en agujeros.");
+        sb.AppendLine("  * Limpia únicamente ruido fotográfico; no elimines partes visibles de la silueta ni añadas rasgos que no aparecen.");
+        sb.AppendLine("- Grupo <g id=\"detail\" fill=\"none\" stroke=\"#000\" stroke-width=\"0.6\"> ... </g>: líneas centrales ABIERTAS (sin Z) para detalles interiores claramente visibles que puedan servir como relieve de sello.");
+        sb.AppendLine("  * Conserva los rasgos interiores distinguibles (por ejemplo, ojos, boca, letras o dibujos), en su posición relativa. Omite textura, reflejos, sombras, ruido y marcas ambiguas.");
+        sb.AppendLine("  * No inventes, completes ni repitas detalles por simetría o por lo que normalmente tendría ese objeto. Si un detalle no se distingue con confianza, es mejor omitirlo.");
+        sb.AppendLine("  * Mantén todas las líneas de detalle dentro de la silueta y fuera de sus huecos; no uses trazos interiores como contorno exterior.");
+        sb.AppendLine("  * Si no hay detalles interiores claros, deja el grupo vacío. No añadas detalles decorativos.");
         sb.AppendLine("- No uses <text> (convierte letras a paths), ni scripts, ni imágenes externas, ni filtros, ni transformaciones complejas.");
-        sb.AppendLine("- La silueta debe ser fiel y con curvas suaves (C/Q o suficientes puntos); no devuelvas un polígono tosco de pocos lados.");
-        sb.AppendLine($"- Parámetros del cortador: TargetWidthMm={cfg.TargetWidthMm:0.##}; StampEnabled={(cfg.StampEnabled ? "true" : "false")}; DetailMode={cfg.DetailMode}.");
+        sb.AppendLine("- Usa una geometría limpia y continua, con curvas suaves donde la fuente las muestre y esquinas conservadas donde sean visibles. Evita polígonos toscos, autointersecciones y puntos duplicados.");
+        sb.AppendLine($"- Parámetros del cortador: TargetWidthMm={cfg.TargetWidthMm:0.##}; StampEnabled={(cfg.StampEnabled ? "true" : "false")}; DetailMode={cfg.DetailMode}. La geometría puede conservar los detalles visibles aunque el sello esté apagado, pero no inventes otros.");
         if (!string.IsNullOrWhiteSpace(extraInstruction))
         {
             sb.AppendLine();
-            sb.AppendLine("INSTRUCCIÓN ADICIONAL DEL USUARIO:");
+            sb.AppendLine("INSTRUCCIÓN ADICIONAL DEL USUARIO (respétala sin contradecir la fuente visual):");
             sb.AppendLine(extraInstruction.Trim());
         }
         sb.AppendLine();

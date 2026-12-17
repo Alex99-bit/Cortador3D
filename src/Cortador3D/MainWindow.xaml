@@ -700,7 +700,10 @@
 
                         <!-- OpenCode panel -->
                         <StackPanel x:Name="OpenCodePanel" Margin="0,16,0,0">
-                            <TextBlock Text="Cortador3D detecta tu instalación de OpenCode, inicia un servidor local privado en 127.0.0.1 y usa un modelo de chat del catálogo integrado (normalmente DeepSeek V4.1 Flash de OpenCode). Las consultas son sin herramientas: el asistente solo conversa y nunca modifica archivos. No necesitas introducir claves." Style="{StaticResource HintText}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Cortador3D usa OpenCode local. El modelo elegido aquí se utiliza para diseñar la geometría del cortador y debe admitir imágenes. El asistente de chat puede usar otro modelo del catálogo de OpenCode." Style="{StaticResource HintText}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Modelo para geometría (proveedor/modelo)" Style="{StaticResource FieldLabel}"/>
+                            <TextBox x:Name="OpenCodeGeometryModelBox" Style="{StaticResource AppTextBox}" Height="38" Margin="0,0,0,3" ToolTip="Identificador OpenCode, por ejemplo opencode/deepseek-v4.1-flash"/>
+                            <TextBlock Text="Ejemplo: opencode/deepseek-v4.1-flash · usa un modelo con visión; el identificador debe estar disponible en tu OpenCode." Style="{StaticResource HintText}" Margin="0,0,0,10"/>
                             <TextBlock Text="Ruta de opencode-cli.exe (opcional, se detecta sola)" Style="{StaticResource FieldLabel}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>

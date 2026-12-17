@@ -424,6 +424,7 @@ public partial class MainWindow
         ProviderOpenCodeRadio.IsChecked = s.Provider != "openai";
         ProviderOpenAiRadio.IsChecked = s.Provider == "openai";
         CliPathBox.Text = s.OpenCodeCliPath;
+        OpenCodeGeometryModelBox.Text = s.OpenCodeGeometryModel;
         BaseUrlBox.Text = s.OpenAiBaseUrl;
         ModelBox.Text = s.OpenAiModel;
         ApiKeyBox.Password = s.OpenAiApiKey;
@@ -460,6 +461,9 @@ public partial class MainWindow
         {
             Provider = openai ? "openai" : "opencode",
             OpenCodeCliPath = CliPathBox.Text.Trim(),
+            OpenCodeGeometryModel = string.IsNullOrWhiteSpace(OpenCodeGeometryModelBox.Text)
+                ? "opencode/deepseek-v4.1-flash"
+                : OpenCodeGeometryModelBox.Text.Trim(),
             OpenAiBaseUrl = string.IsNullOrWhiteSpace(BaseUrlBox.Text) ? "https://api.openai.com/v1" : BaseUrlBox.Text.Trim(),
             OpenAiModel = ModelBox.Text.Trim(),
             OpenAiApiKey = ApiKeyBox.Password.Trim()

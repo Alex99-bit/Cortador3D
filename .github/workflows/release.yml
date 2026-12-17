@@ -1,0 +1,78 @@
+name: Publicar release de Cortador3D
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Comprobar solución
+        run: dotnet build Cortador3D.sln -c Release
+
+      - name: Publicar aplicación Windows x64
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.Substring(1)
+          dotnet publish src/Cortador3D/Cortador3D.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:Version=$version `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=None -p:DebugSymbols=false `
+            -o artifacts/app
+          Copy-Item README.md, LICENSE artifacts/app/
+          Compress-Archive -Path artifacts/app/* -DestinationPath artifacts/Cortador3D-Windows-x64.zip
+
+      - name: Publicar launcher Windows x64
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.Substring(1)
+          dotnet publish src/Cortador3D.Launcher/Cortador3D.Launcher.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:Version=$version `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=None -p:DebugSymbols=false `
+            -o artifacts/launcher
+          Copy-Item artifacts/launcher/Cortador3D.Launcher.exe artifacts/Cortador3D-Launcher.exe
+
+      - name: Crear sumas SHA-256
+        shell: pwsh
+        run: |
+          $assets = @(
+            "artifacts/Cortador3D-Windows-x64.zip",
+            "artifacts/Cortador3D-Launcher.exe"
+          )
+          $lines = foreach ($asset in $assets) {
+            $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $asset -Leaf)"
+          }
+          $lines | Set-Content artifacts/checksums.txt -Encoding ascii
+
+      - name: Publicar GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Cortador3D Studio ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            artifacts/Cortador3D-Launcher.exe
+            artifacts/Cortador3D-Windows-x64.zip
+            artifacts/checksums.txt

@@ -15,13 +15,15 @@ public sealed class AiSettings
 {
     public string Provider { get; set; } = "opencode";
     public string OpenCodeCliPath { get; set; } = "";
+    public string OpenCodeGeometryModel { get; set; } = "opencode/deepseek-v4.1-flash";
     public string OpenAiBaseUrl { get; set; } = "https://api.openai.com/v1";
     public string OpenAiModel { get; set; } = "gpt-4o-mini";
     public string OpenAiApiKey { get; set; } = "";
 
     public AiSettings Clone() => new()
     {
-        Provider = Provider, OpenCodeCliPath = OpenCodeCliPath, OpenAiBaseUrl = OpenAiBaseUrl,
+        Provider = Provider, OpenCodeCliPath = OpenCodeCliPath, OpenCodeGeometryModel = OpenCodeGeometryModel,
+        OpenAiBaseUrl = OpenAiBaseUrl,
         OpenAiModel = OpenAiModel, OpenAiApiKey = OpenAiApiKey
     };
 }

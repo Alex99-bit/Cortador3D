@@ -184,13 +184,23 @@ public static class AiSvgShapeExtractor
             throw new ShapeExtractionException("El SVG generado por la IA no contiene ninguna silueta cerrada en el grupo «silhouette».");
 
         var loops = new List<Loop2>();
+        int invalidLoops = 0;
         foreach (var raw in rawLoops)
         {
+            // Avoid feeding malformed/self-intersecting paths into offset and mesh operations.
+            // The intersection check is quadratic, so reject unreasonable AI output explicitly.
+            if (raw.Count > 6000 || !PolygonOps.IsSimplePolygon(raw, out _))
+            {
+                invalidLoops++;
+                continue;
+            }
             var l = new Loop2 { Points = raw };
             l.Recalculate();
             if (Math.Abs(l.Area) < 1e-4) continue;
             loops.Add(l);
         }
+        if (invalidLoops > 0)
+            diagnostics.Add($"{invalidLoops} contorno(s) autointersectado(s) o demasiado complejo(s) descartado(s).");
         if (loops.Count == 0)
             throw new ShapeExtractionException("El SVG de la IA no contiene contornos cerrados válidos.");
 
@@ -263,7 +273,11 @@ public static class AiSvgShapeExtractor
         {
             var pts = ContourOps.SmoothSimplifyClosed(l.Points, smoothing, cfg.PreserveCorners, autoTolerance, vertexBudget);
             pts = PolygonOps.RemoveConsecutiveDuplicates(pts, true);
-            if (pts.Count < 3) pts = l.Points;
+            if (pts.Count < 3 || !PolygonOps.IsSimplePolygon(pts, out _))
+            {
+                diagnostics.Add("Se conservó un contorno original porque el suavizado habría creado una autointersección.");
+                continue;
+            }
             l.Points = pts;
             l.Recalculate();
             if (l.Area < 0) { l.Points.Reverse(); l.Recalculate(); }
@@ -272,6 +286,14 @@ public static class AiSvgShapeExtractor
 
         var detailLines = new List<List<V2>>();
         double detailEps = Math.Clamp(cfg.DetailSimplifyMm, 0.03, 0.8);
+        bool IsInsideFilledShape(V2 p)
+        {
+            int containingLoops = 0;
+            foreach (var loop in loops)
+                if (PolygonOps.PointInPolygon(p, loop.Points)) containingLoops++;
+            return containingLoops % 2 == 1;
+        }
+        int discardedDetails = 0;
         foreach (var raw in rawLines)
         {
             var line = new List<V2>(raw.Count);
@@ -279,8 +301,22 @@ public static class AiSvgShapeExtractor
             line = PolygonOps.RemoveConsecutiveDuplicates(line, closed: false);
             if (line.Count < 2) continue;
             line = PolygonOps.SimplifyOpen(line, detailEps);
-            if (line.Count >= 2 && PolygonOps.Perimeter(line) >= 1.2) detailLines.Add(line);
+            if (line.Count < 2 || PolygonOps.Perimeter(line) < 1.2) continue;
+            bool inside = true;
+            for (int i = 0; i < line.Count; i++)
+            {
+                if (!IsInsideFilledShape(line[i]) ||
+                    (i + 1 < line.Count && !IsInsideFilledShape((line[i] + line[i + 1]) * 0.5)))
+                {
+                    inside = false;
+                    break;
+                }
+            }
+            if (inside) detailLines.Add(line);
+            else discardedDetails++;
         }
+        if (discardedDetails > 0)
+            diagnostics.Add($"{discardedDetails} trazo(s) de detalle fuera de la silueta o sobre huecos descartado(s).");
 
         double oMinX = double.MaxValue, oMinY = double.MaxValue, oMaxX = double.MinValue, oMaxY = double.MinValue;
         foreach (var l in loops)

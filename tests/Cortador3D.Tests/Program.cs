@@ -581,8 +581,8 @@ internal static class Program
                 <circle cx="50" cy="50" r="12"/>
               </g>
               <g id="detail" fill="none" stroke="#000" stroke-width="0.6">
-                <path d="M 35 50 Q 50 68 65 50"/>
-                <line x1="40" y1="40" x2="60" y2="40"/>
+                <path d="M 35 35 Q 50 25 65 35"/>
+                <line x1="40" y1="35" x2="60" y2="35"/>
               </g>
             </svg>
             """;
@@ -606,6 +606,33 @@ internal static class Program
         var preserved = AiSvgShapeExtractor.Extract(svg, cfgLegacy);
         Assert(preserved.Loops.Count == 2 && preserved.Loops.Count(l => l.IsHole) == 1, "SVG IA: los huecos del SVG deben conservarse");
         AssertValid(CutterBuilder.Build(preserved, cfgLegacy), "SVG IA con FillHoles heredado");
+
+        const string invalidDetailSvg = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+              <g id="silhouette"><circle cx="50" cy="50" r="40"/></g>
+              <g id="detail" fill="none" stroke="#000">
+                <line x1="2" y1="2" x2="8" y2="8"/>
+                <line x1="40" y1="50" x2="60" y2="50"/>
+              </g>
+            </svg>
+            """;
+        var checkedDetails = AiSvgShapeExtractor.Extract(invalidDetailSvg, cfg);
+        Assert(checkedDetails.DetailLines.Count == 1, $"los detalles externos deben descartarse, quedaron {checkedDetails.DetailLines.Count}");
+        Assert(checkedDetails.Diagnostics.Any(d => d.Contains("fuera de la silueta")), "falta diagnóstico de detalle descartado");
+
+        const string crossingSvg = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+              <g id="silhouette"><path d="M 20 20 L 80 80 L 20 80 L 80 20 Z"/></g>
+            </svg>
+            """;
+        bool rejectedCrossing = false;
+        try { AiSvgShapeExtractor.Extract(crossingSvg, cfg); }
+        catch (ShapeExtractionException) { rejectedCrossing = true; }
+        Assert(rejectedCrossing, "una silueta autointersectada debe rechazarse como geometría no válida");
+
+        var geometrySettings = new AiSettings { OpenCodeGeometryModel = "provider/vision-model" };
+        Assert(geometrySettings.Clone().OpenCodeGeometryModel == "provider/vision-model",
+            "el modelo OpenCode de geometría debe conservarse al clonar ajustes");
 
         bool threw = false;
         try { AiSvgShapeExtractor.Extract("<svg xmlns=\"http://www.w3.org/2000/svg\"><g id=\"detail\"><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"10\"/></g></svg>", cfg); }

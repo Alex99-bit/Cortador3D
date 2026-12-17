@@ -439,7 +439,7 @@ internal static class Program
                 // Retry once with an explicit correction when the model omitted interior details.
                 var retrySettings = BuildGeometryAiSettings(a);
                 var retry = await AiCutterGeometry.GenerateSvgAsync(fullInput, cfg,
-                    "CORRECCIÓN: falta el grupo <g id=\"detail\">. Debes incluir OBLIGATORIAMENTE todos los trazos interiores visibles de la imagen (ojos, boca, textos, dibujos, líneas interiores) como líneas abiertas dentro de la silueta.",
+                    "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
                     retrySettings, a.Get("ai.model"), null, CancellationToken.None, timeoutSec);
                 var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, sourceDesc, retry.AgentText);
                 if (retryShape.DetailLines.Count > 0)

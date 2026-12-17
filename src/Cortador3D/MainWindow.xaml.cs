@@ -304,7 +304,7 @@ public partial class MainWindow : Window
                 _aiGeomCts = new CancellationTokenSource();
                 try
                 {
-                    var aiResult = await AiCutterGeometry.GenerateSvgAsync(path, cfgSnap, null, null, null, null, _aiGeomCts.Token, 180);
+                    var aiResult = await AiCutterGeometry.GenerateSvgAsync(path, cfgSnap, null, AiSettingsStore.Load(), null, null, _aiGeomCts.Token, 180);
                     svgText = aiResult.Svg;
                     svgSummary = aiResult.AgentText;
                     _aiSvgSourcePath = path;
@@ -332,8 +332,8 @@ public partial class MainWindow : Window
                     {
                         _aiSvgDetailRetryDone = true;
                         var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfgSnap,
-                            "CORRECCIÓN: falta el grupo <g id=\"detail\">. Debes incluir OBLIGATORIAMENTE todos los trazos interiores visibles de la imagen (ojos, boca, textos, dibujos, líneas interiores) como líneas abiertas dentro de la silueta.",
-                            null, null, null, _aiGeomCts?.Token ?? CancellationToken.None, 180);
+                            "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
+                            AiSettingsStore.Load(), null, null, _aiGeomCts?.Token ?? CancellationToken.None, 180);
                         var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfgSnap, fileName + " · geometría IA (SVG)", retry.AgentText);
                         if (retryShape.DetailLines.Count > 0)
                         {
@@ -462,7 +462,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                var aiResult = await AiCutterGeometry.GenerateSvgAsync(path, cfg, null, null, null, null, CancellationToken.None, 180);
+                var aiResult = await AiCutterGeometry.GenerateSvgAsync(path, cfg, null, AiSettingsStore.Load(), null, null, CancellationToken.None, 180);
                 svgText = aiResult.Svg;
                 svgSummary = aiResult.AgentText;
                 _aiSvgSourcePath = path;
@@ -481,8 +481,8 @@ public partial class MainWindow : Window
                 {
                     _aiSvgDetailRetryDone = true;
                     var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfg,
-                        "CORRECCIÓN: falta el grupo <g id=\"detail\">. Debes incluir OBLIGATORIAMENTE todos los trazos interiores visibles de la imagen (ojos, boca, textos, dibujos, líneas interiores) como líneas abiertas dentro de la silueta.",
-                        null, null, null, CancellationToken.None, 180);
+                        "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
+                        AiSettingsStore.Load(), null, null, CancellationToken.None, 180);
                     var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, fileName + " · geometría IA (SVG)", retry.AgentText);
                     if (retryShape.DetailLines.Count > 0)
                     {
