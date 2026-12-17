@@ -37,6 +37,8 @@ internal static class Program
         Run("Muestras incluidas: clásico, sello, asa y Sobel", TestSampleAssets);
         Run("Sello automático (line art, icono relleno, ilustración)", TestAutoStampModes);
         Run("Fondo automático (transparencia y fondo de color)", TestAutoBackground);
+        Run("Contorno: suavidad, esquinas y presupuesto de vértices", TestContourQuality);
+        Run("Geometría IA: SVG a cortador (silueta, huecos y relieve)", TestAiSvgGeometry);
         Run("Sello: exportación boca abajo sin soportes", TestFlipStampExport);
         Run("Modelo: proyección STL/OBJ/GLB", TestModelPipeline);
         Run("Exportación STL/OBJ/3MF", TestExports);
@@ -448,6 +450,168 @@ internal static class Program
         Assert(shapeColor.Loops[0].Area > 3300 && shapeColor.Loops[0].Area < 3950, $"fondo turquesa: área inesperada {shapeColor.Loops[0].Area:0} mm²");
         AssertValid(CutterBuilder.Build(shapeColor, new CutterConfig { TargetWidthMm = 70, FillHoles = false, StampEnabled = false }), "icono sobre fondo turquesa");
         Console.WriteLine($"       Auto fondo: icono transparente {shapeAlpha.Loops[0].Area:0} mm²; fondo turquesa {shapeColor.Loops[0].Area:0} mm²");
+    }
+
+    private static BitmapData RenderDisk(int size, double radiusRatio = 0.72)
+    {
+        var bgra = new byte[size * size * 4];
+        double c = (size - 1) * 0.5, r = size * 0.5 * radiusRatio;
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            int o = (y * size + x) * 4;
+            double dx = x - c, dy = y - c;
+            bool fg = dx * dx + dy * dy <= r * r;
+            byte v = fg ? (byte)40 : (byte)250;
+            bgra[o] = v; bgra[o + 1] = v; bgra[o + 2] = v; bgra[o + 3] = 255;
+        }
+        return new BitmapData { Bgra = bgra, Width = size, Height = size };
+    }
+
+    private static BitmapData RenderStar(int size)
+    {
+        var bgra = new byte[size * size * 4];
+        double c = (size - 1) * 0.5;
+        double outer = size * 0.43, inner = outer * 0.44;
+        var poly = new List<V2>();
+        for (int i = 0; i < 10; i++)
+        {
+            double a = Math.PI / 2 + i * Math.PI / 5;
+            double r = i % 2 == 0 ? outer : inner;
+            poly.Add(new V2(c + r * Math.Cos(a), c - r * Math.Sin(a)));
+        }
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            int o = (y * size + x) * 4;
+            bool fg = PolygonOps.PointInPolygon(new V2(x, y), poly);
+            byte v = fg ? (byte)40 : (byte)250;
+            bgra[o] = v; bgra[o + 1] = v; bgra[o + 2] = v; bgra[o + 3] = 255;
+        }
+        return new BitmapData { Bgra = bgra, Width = size, Height = size };
+    }
+
+    private static double MaxRadialError(Loop2 loop, double radius)
+    {
+        double max = 0;
+        foreach (var p in loop.Points)
+            max = Math.Max(max, Math.Abs(p.Length - radius));
+        return max;
+    }
+
+    private static double MaxTurningAngleDeg(Loop2 loop)
+    {
+        double max = 0;
+        int n = loop.Points.Count;
+        for (int i = 0; i < n; i++)
+        {
+            var a = loop.Points[(i - 1 + n) % n];
+            var b = loop.Points[i];
+            var c = loop.Points[(i + 1) % n];
+            var v1 = (b - a).Normalized();
+            var v2 = (c - b).Normalized();
+            double ang = Math.Acos(Math.Clamp(V2.Dot(v1, v2), -1, 1)) * 180 / Math.PI;
+            if (ang > max) max = ang;
+        }
+        return max;
+    }
+
+    private static void TestContourQuality()
+    {
+        // Smooth circle: default adaptive contour must be smooth, not polygonal, and build a valid cutter.
+        var cfg = new CutterConfig { TargetWidthMm = 80, BackgroundMode = BackgroundMode.DarkOnLight, StampEnabled = false, CleanupRadiusPx = 1 };
+        var bmp512 = RenderDisk(512);
+        var auto = ImageShapeExtractor.Extract(bmp512, cfg, "disco 512");
+        Assert(auto.Loops.Count == 1 && !auto.Loops[0].IsHole, "disco: se esperaba un contorno exterior");
+        Assert(Math.Abs(auto.WidthMm - 80) < 0.1 && Math.Abs(auto.HeightMm - 80) < 0.2, $"disco: tamaño inesperado {auto.WidthMm:0.00}×{auto.HeightMm:0.00}");
+        int autoVerts = auto.Loops[0].Points.Count;
+        double autoErr = MaxRadialError(auto.Loops[0], 40);
+        Assert(autoVerts >= 40 && autoVerts <= 400, $"disco auto: vértices inesperados {autoVerts}");
+        Assert(autoErr < 0.15, $"disco auto: error radial demasiado alto {autoErr:0.000} mm");
+        var autoCutter = CutterBuilder.Build(auto, cfg);
+        AssertValid(autoCutter, "disco auto");
+        Assert(auto.Loops[0].Points.Count > 0, "disco auto sin puntos");
+
+        // Manual budget: lowering the budget must reduce vertices noticeably; raising it must increase fidelity.
+        var lowCfg = cfg.Clone(); lowCfg.AutoContourDetail = false; lowCfg.ContourMaxVertices = 24;
+        var low = ImageShapeExtractor.Extract(bmp512, lowCfg, "disco low");
+        int lowVerts = low.Loops[0].Points.Count;
+        Assert(lowVerts <= 30 && lowVerts < autoVerts, $"disco low: vértices {lowVerts} (auto {autoVerts})");
+        var lowCutter = CutterBuilder.Build(low, lowCfg);
+        AssertValid(lowCutter, "disco low");
+        var highCfg = cfg.Clone(); highCfg.AutoContourDetail = false; highCfg.ContourMaxVertices = 400;
+        var high = ImageShapeExtractor.Extract(bmp512, highCfg, "disco high");
+        int highVerts = high.Loops[0].Points.Count;
+        Assert(highVerts > autoVerts && highVerts <= 400, $"disco high: vértices {highVerts} (auto {autoVerts})");
+        Assert(MaxRadialError(high.Loops[0], 40) <= autoErr + 0.02, "disco high: el error no debería empeorar");
+        AssertValid(CutterBuilder.Build(high, highCfg), "disco high");
+
+        // Resolution independence: the same shape at 256px must produce an equivalent mm contour.
+        var bmp256 = RenderDisk(256);
+        var small = ImageShapeExtractor.Extract(bmp256, cfg, "disco 256");
+        Assert(Math.Abs(small.WidthMm - 80) < 0.1, $"disco 256: ancho {small.WidthMm:0.00}");
+        Assert(MaxRadialError(small.Loops[0], 40) < 0.25, $"disco 256: error radial {MaxRadialError(small.Loops[0], 40):0.000}");
+        int smallVerts = small.Loops[0].Points.Count;
+        Assert(smallVerts >= autoVerts / 2 && smallVerts <= autoVerts * 2 + 20, $"disco 256: vértices {smallVerts} vs {autoVerts}");
+
+        // Sharp star corners are protected by default and can be rounded by switching the toggle off.
+        var starCfg = new CutterConfig { TargetWidthMm = 80, BackgroundMode = BackgroundMode.DarkOnLight, StampEnabled = false, CleanupRadiusPx = 0 };
+        var star = ImageShapeExtractor.Extract(RenderStar(512), starCfg, "estrella");
+        Assert(star.Loops.Count == 1, "estrella: se esperaba un contorno");
+        double sharpTurn = MaxTurningAngleDeg(star.Loops[0]);
+        Assert(sharpTurn > 70, $"estrella: las esquinas no se conservaron (giro máximo {sharpTurn:0}°)");
+        // The top star tip should remain close to its expected position after scaling to 80 mm width.
+        double expectedTipY = 80.0 * 0.9045 / 1.9020;
+        double tipDist = star.Loops[0].Points.Min(p => (p - new V2(0, expectedTipY)).Length);
+        Assert(tipDist < 0.8, $"estrella: la punta superior se redondeó demasiado ({tipDist:0.00} mm)");
+        var starNoCornersCfg = starCfg.Clone(); starNoCornersCfg.PreserveCorners = false;
+        var starRound = ImageShapeExtractor.Extract(RenderStar(512), starNoCornersCfg, "estrella sin esquinas");
+        Assert(starRound.Loops.Count == 1, "estrella sin preservar esquinas: se esperaba un contorno");
+        AssertValid(CutterBuilder.Build(star, starCfg), "estrella esquinas");
+        AssertValid(CutterBuilder.Build(starRound, starNoCornersCfg), "estrella sin preservar esquinas");
+        Console.WriteLine($"       contorno: disco auto {autoVerts} vért. (err {autoErr:0.000} mm), low {lowVerts}, high {highVerts}, 256px {smallVerts}; estrella giro {sharpTurn:0}°, punta a {tipDist:0.00} mm");
+    }
+
+    private static void TestAiSvgGeometry()
+    {
+        const string svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+              <g id="silhouette" fill="#000" fill-rule="evenodd">
+                <circle cx="50" cy="50" r="40"/>
+                <circle cx="50" cy="50" r="12"/>
+              </g>
+              <g id="detail" fill="none" stroke="#000" stroke-width="0.6">
+                <path d="M 35 50 Q 50 68 65 50"/>
+                <line x1="40" y1="40" x2="60" y2="40"/>
+              </g>
+            </svg>
+            """;
+        var cfg = new CutterConfig
+        {
+            TargetWidthMm = 80, FillHoles = false, StampEnabled = true, CutHeightMm = 20,
+            DetailMode = DetailMode.DarkLines
+        };
+        var shape = AiSvgShapeExtractor.Extract(svg, cfg, "svg IA", "Resumen de la IA");
+        Assert(shape.Loops.Count == 2 && shape.Loops.Count(l => l.IsHole) == 1, $"SVG IA: se esperaban 2 bucles con 1 hueco, hay {shape.Loops.Count}/{shape.Loops.Count(l => l.IsHole)}");
+        Assert(Math.Abs(shape.WidthMm - 80) < 0.1 && Math.Abs(shape.HeightMm - 80) < 0.2, $"SVG IA: tamaño inesperado {shape.WidthMm:0.00}×{shape.HeightMm:0.00}");
+        Assert(shape.DetailLines.Count == 2, $"SVG IA: se esperaban 2 trazos de detalle, hay {shape.DetailLines.Count}");
+        Assert(shape.Diagnostics.Any(d => d.Contains("Resumen de la IA")), "SVG IA: faltan diagnósticos de la IA");
+        var built = CutterBuilder.Build(shape, cfg);
+        AssertValid(built, "SVG IA con hueco y relieve");
+        Assert(built.Mesh.Triangles.Any(t => t.Region == RegionKind.Detail), "SVG IA: faltan relieves");
+        Assert(built.Stats.HoleCount == 1, $"SVG IA: huecos esperados 1, hay {built.Stats.HoleCount}");
+
+        // Holes authored by the AI in the SVG must be preserved even with the legacy FillHoles default.
+        var cfgLegacy = cfg.Clone(); cfgLegacy.FillHoles = true;
+        var preserved = AiSvgShapeExtractor.Extract(svg, cfgLegacy);
+        Assert(preserved.Loops.Count == 2 && preserved.Loops.Count(l => l.IsHole) == 1, "SVG IA: los huecos del SVG deben conservarse");
+        AssertValid(CutterBuilder.Build(preserved, cfgLegacy), "SVG IA con FillHoles heredado");
+
+        bool threw = false;
+        try { AiSvgShapeExtractor.Extract("<svg xmlns=\"http://www.w3.org/2000/svg\"><g id=\"detail\"><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"10\"/></g></svg>", cfg); }
+        catch (ShapeExtractionException ex) { threw = ex.Message.Contains("silueta"); }
+        Assert(threw, "SVG IA sin silueta debe lanzar error explicativo");
+        Console.WriteLine($"       SVG IA: {shape.Loops.Count} bucles ({shape.Loops.Sum(l => l.Points.Count)} vért.), {shape.DetailLines.Count} detalles, malla {built.Stats.TriangleCount} tris");
     }
 
     private static void TestFlipStampExport()

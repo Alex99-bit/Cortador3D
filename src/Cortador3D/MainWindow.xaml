@@ -111,11 +111,11 @@
                             <TextBlock Text="CONFIGURACIÓN" Style="{StaticResource OverlineText}"/>
                             <TextBlock Text="Diseña tu cortador" FontFamily="{StaticResource DisplayFont}" FontSize="21" FontWeight="SemiBold" Margin="0,4,0,0"/>
                             <TextBlock Text="Ajusta la forma, el perfil, el sello y el asa. Todo se actualiza al instante." Style="{StaticResource HintText}" Margin="0,3,0,0"/>
-                            <Border Background="#1F4CC38A" BorderBrush="#554CC38A" BorderThickness="1" CornerRadius="8" Padding="8,4" HorizontalAlignment="Left" Margin="0,9,0,0"
-                                    ToolTip="La silueta, el relieve del sello y la malla 3D se calculan en tu equipo con algoritmos deterministas (marching squares, morfología, Clipper2 y barrido de perfiles). No se usa IA ni se envía la imagen a ningún servidor.">
+                            <Border Background="#1F9B8CFF" BorderBrush="#559B8CFF" BorderThickness="1" CornerRadius="8" Padding="8,4" HorizontalAlignment="Left" Margin="0,9,0,0"
+                                    ToolTip="La geometría la diseña la IA conectada (OpenCode local con herramientas) en formato SVG; la app interpreta ese SVG y construye/convierte la malla 3D localmente.">
                                 <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="6" Height="6" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                    <TextBlock Text="Generación local · sin IA" FontSize="11" FontWeight="SemiBold" Foreground="#FF9BE3C0"/>
+                                    <Ellipse Width="6" Height="6" Fill="{StaticResource AiBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="Geometría por IA · OpenCode local" FontSize="11" FontWeight="SemiBold" Foreground="#FFC9C2FF"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -195,6 +195,12 @@
                                                     <TextBlock x:Name="ChangeSourceText" Text="Cambiar imagen" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
                                                 </StackPanel>
                                             </Button>
+                                            <Button Style="{StaticResource GhostButton}" Click="RegenerateAi_Click" Margin="0,6,0,0" HorizontalAlignment="Stretch" ToolTip="Pedir de nuevo a la IA conectada que diseñe la geometría de esta fuente">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path Data="{StaticResource IconSparkle}" Fill="{StaticResource AiBrush}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Regenerar geometría con IA" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
@@ -220,12 +226,16 @@
                                                 <StackPanel>
                                                     <TextBlock Text="Tamaño y contorno" Style="{StaticResource CardTitle}" Margin="0,0,0,4"/>
                                                     <controls:SliderField Title="Ancho de la figura" Unit="mm" Min="30" Max="160" Step="1" Decimals="0" Value="{Binding TargetWidthMm, Mode=TwoWay}" ToolTip="Ancho total de la silueta antes de añadir el grosor de la pared y el reborde."/>
-                                                    <controls:SliderField Title="Suavizado del contorno" Unit="nivel" Min="0" Max="4" Step="1" Decimals="0" Value="{Binding SmoothingLevel, Mode=TwoWay}" ToolTip="Redondea esquinas y elimina el dentado de píxeles. 2 es un buen equilibrio."/>
-                                                    <controls:SliderField Title="Simplificación" Unit="mm" Min="0.02" Max="0.5" Step="0.01" Decimals="2" Value="{Binding SimplifyToleranceMm, Mode=TwoWay}" ToolTip="Tolerancia al reducir vértices. Valores altos hacen curvas más simples y robustas."/>
+                                                    <controls:SliderField Title="Suavizado del contorno" Unit="nivel" Min="0" Max="4" Step="1" Decimals="0" Value="{Binding SmoothingLevel, Mode=TwoWay}" ToolTip="Redondea el dentado de píxeles sin comerse las esquinas protegidas. 2 es un buen equilibrio."/>
+                                                    <CheckBox Style="{StaticResource SwitchCheckBox}" Content="Conservar esquinas (estrellas, letras)" IsChecked="{Binding PreserveCorners, Mode=TwoWay}" ToolTip="Detecta y bloquea las esquinas marcadas (puntas de estrella, vértices de letras) para que el suavizado no las redondee."/>
+                                                    <CheckBox Style="{StaticResource SwitchCheckBox}" Content="Polígonos automáticos (adaptativo)" IsChecked="{Binding AutoContourDetail, Mode=TwoWay}" ToolTip="Genera los vértices necesarios según la curvatura y el tamaño real. Desactívalo para fijar un máximo de vértices manual."/>
+                                                    <controls:SliderField x:Name="ContourToleranceField" Title="Calidad (error máximo)" Unit="mm" Min="0.01" Max="0.2" Step="0.005" Decimals="3" Value="{Binding SimplifyToleranceMm, Mode=TwoWay}" ToolTip="Solo en modo automático. Menor error = más vértices y curvas más fieles; mayor error = contorno más simple."/>
+                                                    <controls:SliderField x:Name="ContourMaxVerticesField" Title="Máximo de vértices por contorno" Unit="vért." Min="16" Max="2000" Step="4" Decimals="0" Value="{Binding ContourMaxVertices, Mode=TwoWay}" ToolTip="Solo en modo manual. Presupuesto de vértices por contorno: bájalo para simplificar o súbelo para conservar más detalle."/>
+                                                    <TextBlock x:Name="ContourStatsText" Style="{StaticResource HintText}" Margin="0,2,0,4" Text="Sin contorno"/>
                                                     <controls:SliderField Title="Área mínima de isla" Unit="mm²" Min="0" Max="150" Step="1" Decimals="0" Value="{Binding MinIslandAreaMm2, Mode=TwoWay}" ToolTip="Descarta manchas y piezas sueltas más pequeñas que este área."/>
                                                     <CheckBox Style="{StaticResource SwitchCheckBox}" Content="Conservar solo la figura principal" IsChecked="{Binding KeepLargestOnly, Mode=TwoWay}" ToolTip="Ignora islas secundarias y trabaja solo con la pieza más grande."/>
-                                                    <CheckBox x:Name="InvertMaskCheck" Style="{StaticResource SwitchCheckBox}" Content="Invertir figura (negativo)" IsChecked="{Binding InvertMask, Mode=TwoWay}" ToolTip="Intercambia figura y fondo antes de extraer la silueta."/>
-                                                    <CheckBox x:Name="FillHolesCheck" Style="{StaticResource SwitchCheckBox}" Content="Rellenar huecos interiores" IsChecked="{Binding FillHoles, Mode=TwoWay}" ToolTip="Convierte los huecos cerrados en parte de la silueta. Desactívalo para letras con agujero (O, A, D) o formas de dona."/>
+                                                    <CheckBox x:Name="InvertMaskCheck" Style="{StaticResource SwitchCheckBox}" Content="Invertir figura (negativo)" IsChecked="{Binding InvertMask, Mode=TwoWay}" Visibility="Collapsed" ToolTip="Opción heredada del pipeline local (no se usa con geometría IA)."/>
+                                                    <CheckBox x:Name="FillHolesCheck" Style="{StaticResource SwitchCheckBox}" Content="Rellenar huecos interiores" IsChecked="{Binding FillHoles, Mode=TwoWay}" Visibility="Collapsed" ToolTip="Opción heredada del pipeline local; la geometría IA conserva los huecos definidos en el SVG."/>
                                                 </StackPanel>
                                             </Border>
 
@@ -234,7 +244,7 @@
                                                     <TextBlock Text="Lectura de la imagen" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
                                                     <TextBlock Text="Modo de fondo" Style="{StaticResource FieldLabel}"/>
                                                     <ComboBox x:Name="BackgroundModeCombo" Style="{StaticResource AppComboBox}" SelectionChanged="OptionCombo_SelectionChanged" Margin="0,0,0,6"/>
-                                                    <TextBlock Text="«Automático» usa la transparencia si existe, elimina fondos uniformes (blancos, negros o de color) y, si el fondo es complejo, separa por luminancia. Todo el proceso es local, sin IA." Style="{StaticResource HintText}" Margin="0,0,0,6"/>
+                                                    <TextBlock Text="La IA analiza la imagen directamente al diseñar la geometría SVG; estos ajustes de lectura local ya no se usan en la generación actual." Style="{StaticResource HintText}" Margin="0,0,0,6"/>
                                                     <CheckBox x:Name="AutoThresholdCheck" Style="{StaticResource SwitchCheckBox}" Content="Umbral automático (Otsu)" IsChecked="{Binding AutoThreshold, Mode=TwoWay}" ToolTip="Calcula solo el umbral óptimo según el contraste de la imagen."/>
                                                     <controls:SliderField x:Name="ThresholdField" Title="Umbral manual" Unit="0–255" Min="0" Max="255" Step="1" Decimals="0" Value="{Binding Threshold, Mode=TwoWay}" ToolTip="Solo se usa si desactivas el umbral automático. Ajusta qué píxeles cuentan como figura."/>
                                                     <controls:SliderField Title="Limpieza de ruido" Unit="px" Min="0" Max="4" Step="1" Decimals="0" Value="{Binding CleanupRadiusPx, Mode=TwoWay}" ToolTip="Radio de apertura/cierre morfológico para quitar motas y cerrar grietas de pocos píxeles."/>
@@ -464,7 +474,7 @@
                                     <Path Data="{StaticResource IconStar}" Fill="#FF1B1408" Stretch="Uniform" Width="42" Height="42" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <TextBlock Text="Crea cortadores de galletas listos para imprimir" FontFamily="{StaticResource DisplayFont}" FontSize="27" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,26,0,0"/>
-                                <TextBlock Text="Parte de una imagen o de un modelo 3D. Cortador3D calcula la silueta en tu equipo, sin IA: añade pared, filo, reborde, sello y asa, y lo exporta en STL, 3MF u OBJ." Style="{StaticResource HintText}" FontSize="13.5" LineHeight="20" TextAlignment="Center" Margin="10,10,0,0"/>
+                                <TextBlock Text="Parte de una imagen o de un modelo 3D. La IA conectada (OpenCode local con visión) diseña la geometría en SVG; Cortador3D la convierte en un cortador con pared, filo, reborde, sello y asa, y lo exporta en STL, 3MF u OBJ." Style="{StaticResource HintText}" FontSize="13.5" LineHeight="20" TextAlignment="Center" Margin="10,10,0,0"/>
                                 <UniformGrid Columns="3" Margin="0,24,0,0">
                                     <Border Background="#FF1D1F26" BorderBrush="#FF2E323D" BorderThickness="1" CornerRadius="12" Padding="12,11" Margin="0,0,6,0">
                                         <StackPanel>

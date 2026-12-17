@@ -82,7 +82,10 @@ public sealed class CutterConfig : INotifyPropertyChanged
     {
         TargetWidthMm = 80;
         SmoothingLevel = 2;
-        SimplifyToleranceMm = 0.12;
+        SimplifyToleranceMm = 0.03;
+        AutoContourDetail = true;
+        ContourMaxVertices = 160;
+        PreserveCorners = true;
         MinIslandAreaMm2 = 3.0;
         KeepLargestOnly = false;
         InvertMask = false;
@@ -128,7 +131,20 @@ public sealed class CutterConfig : INotifyPropertyChanged
     public double SmoothingLevel { get => _smoothingLevel; set => Set(ref _smoothingLevel, value); }
 
     private double _simplifyToleranceMm;
+    /// <summary>Legacy max-error tolerance kept for project compatibility and AI patches.</summary>
     public double SimplifyToleranceMm { get => _simplifyToleranceMm; set => Set(ref _simplifyToleranceMm, value); }
+
+    private bool _autoContourDetail;
+    /// <summary>When true, the contour uses adaptive curvature-based detail. When false, ContourMaxVertices sets the budget.</summary>
+    public bool AutoContourDetail { get => _autoContourDetail; set => Set(ref _autoContourDetail, value); }
+
+    private double _contourMaxVertices;
+    /// <summary>Manual per-contour vertex budget used when AutoContourDetail is false.</summary>
+    public double ContourMaxVertices { get => _contourMaxVertices; set => Set(ref _contourMaxVertices, value); }
+
+    private bool _preserveCorners;
+    /// <summary>Protect sharp corners (star tips, letter corners) from smoothing.</summary>
+    public bool PreserveCorners { get => _preserveCorners; set => Set(ref _preserveCorners, value); }
 
     private double _minIslandAreaMm2;
     public double MinIslandAreaMm2 { get => _minIslandAreaMm2; set => Set(ref _minIslandAreaMm2, value); }
@@ -242,6 +258,37 @@ public sealed class CutterConfig : INotifyPropertyChanged
     private double _handleFootLiftMm;
     public double HandleFootLiftMm { get => _handleFootLiftMm; set => Set(ref _handleFootLiftMm, value); }
 
+    /// <summary>Clamps numeric options to the same safe ranges exposed by the desktop UI.</summary>
+    public void ClampToUiRanges()
+    {
+        TargetWidthMm = Math.Clamp(TargetWidthMm, 30, 160);
+        SmoothingLevel = Math.Clamp(SmoothingLevel, 0, 4);
+        SimplifyToleranceMm = Math.Clamp(SimplifyToleranceMm, 0.01, 0.2);
+        ContourMaxVertices = Math.Clamp(ContourMaxVertices, 16, 2000);
+        MinIslandAreaMm2 = Math.Clamp(MinIslandAreaMm2, 0, 150);
+        Threshold = Math.Clamp(Threshold, 0, 255);
+        CleanupRadiusPx = Math.Clamp(CleanupRadiusPx, 0, 4);
+        ModelResolution = Math.Clamp(ModelResolution, 128, 1024);
+        ModelRotationDeg = Math.Clamp(ModelRotationDeg, 0, 180);
+        CutHeightMm = Math.Clamp(CutHeightMm, 8, 45);
+        WallThicknessMm = Math.Clamp(WallThicknessMm, 0.8, 4);
+        EdgeBevelWidthMm = Math.Clamp(EdgeBevelWidthMm, 0, 1.5);
+        EdgeBevelHeightMm = Math.Clamp(EdgeBevelHeightMm, 0.2, 5);
+        FlangeWidthMm = Math.Clamp(FlangeWidthMm, 0.5, 8);
+        FlangeThicknessMm = Math.Clamp(FlangeThicknessMm, 0.8, 6);
+        StampRecessMm = Math.Clamp(StampRecessMm, 1, 15);
+        StampPlateThicknessMm = Math.Clamp(StampPlateThicknessMm, 0.8, 4);
+        DetailThreshold = Math.Clamp(DetailThreshold, 0, 255);
+        DetailHeightMm = Math.Clamp(DetailHeightMm, 0.4, 3);
+        DetailWidthMm = Math.Clamp(DetailWidthMm, 0.8, 4);
+        DetailMarginMm = Math.Clamp(DetailMarginMm, 0, 6);
+        DetailSimplifyMm = Math.Clamp(DetailSimplifyMm, 0.05, 0.5);
+        HandleHeightMm = Math.Clamp(HandleHeightMm, 5, 35);
+        HandleDiameterMm = Math.Clamp(HandleDiameterMm, 3, 12);
+        HandleAngleDeg = Math.Clamp(HandleAngleDeg, 0, 180);
+        HandleFootLiftMm = Math.Clamp(HandleFootLiftMm, 0.3, 3);
+    }
+
     /// <summary>Applied by the AI assistant. Unknown keys are ignored; values are clamped to the safe range.</summary>
     public List<string> ApplyPartial(IDictionary<string, object?> patch)
     {
@@ -335,6 +382,9 @@ public sealed class CutterConfig : INotifyPropertyChanged
             "wallthickness" or "wallthicknessmm" or "thickness" or "grosor" or "grosorpared" or "grosorparedmm" => nameof(WallThicknessMm),
             "width" or "widthmm" or "targetwidth" or "ancho" or "anchomm" or "tamano" or "tamaño" or "sizemm" => nameof(TargetWidthMm),
             "smoothing" or "smooth" or "suavizado" => nameof(SmoothingLevel),
+            "autocontourdetail" or "autodetail" or "poligonosautomaticos" => nameof(AutoContourDetail),
+            "contourmaxvertices" or "maxvertices" or "maxpolygons" or "maxpoligonos" or "numerodepoligonos" => nameof(ContourMaxVertices),
+            "preservecorners" or "preservesquinas" or "conservaresquinas" => nameof(PreserveCorners),
             "flange" or "flangeenabled" or "reborde" => nameof(FlangeEnabled),
             "flangewidth" or "flangewidthmm" or "anchodereborde" or "rebordeancho" => nameof(FlangeWidthMm),
             "flangethickness" or "flangethicknessmm" or "grosordereborde" => nameof(FlangeThicknessMm),

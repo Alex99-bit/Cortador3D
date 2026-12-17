@@ -1,172 +1,248 @@
 # Cortador3D Studio
 
-Aplicación nativa de escritorio para Windows que convierte una **imagen** o un **modelo 3D** en un **cortador de galletas listo para imprimir en 3D**, con todas las opciones del cortador, vista previa 3D/2D en vivo, exportación en STL/3MF/OBJ y un **asistente de IA integrado opcional** que se conecta con OpenCode.
+Aplicación nativa de escritorio para Windows que convierte **imágenes** o **modelos 3D** en **cortadores de galletas imprimibles en 3D** (STL, 3MF y OBJ), con soporte opcional de sello en relieve y asa tipo puente.
 
-> **La generación de cortadores es 100 % local y determinista: no depende de IA ni de Internet.** La silueta, el sello y la malla se calculan con algoritmos geométricos en tu PC. El asistente IA es solo un chat de ayuda y no se inicia hasta que lo usas.
+La **geometría 2D la diseña la IA conectada** (OpenCode local con visión): el modelo analiza la fuente y devuelve un SVG con la silueta y los detalles; la aplicación interpreta ese SVG y construye/exporta la malla 3D localmente de forma determinista (perfil, pared, filo, reborde, sello y asa). El pipeline heurístico local de lectura de imagen ya no se usa para generar cortadores.
 
-![Vista principal con asistente IA](docs/captura-3d-ia.png)
+![Vista principal de Cortador3D Studio](docs/captura-principal.png)
 
-| Contorno 2D con sello | Sello visto desde abajo («Ver relieve») | Perfil y sección de pared |
-| --- | --- | --- |
-| ![Vista 2D](docs/captura-2d-sello.png) | ![Sello desde abajo](docs/captura-sello.png) | ![Perfil](docs/captura-perfil.png) |
-
----
-
-## 1. Inicio rápido
-
-- **Ejecutable listo para usar:** `dist\Cortador3D\Cortador3D.exe` (autocontenido, Windows x64; no requiere instalar .NET).
-- **Código fuente:** `src\Cortador3D` (.NET 9, WPF) y `tests\Cortador3D.Tests`.
-- **Ejemplos:** `samples\` (`estrella.png`, `galleta.png`, `corazon.png`, `modelo_estrella.stl`). La app los lleva también en `Assets\Samples` para el botón «Probar con un ejemplo».
-
-Pasos básicos:
-
-1. Arrastra una imagen (PNG, JPG, BMP, GIF, TIFF) o un modelo 3D (STL, OBJ, GLB) a la ventana, o pulsa **Imagen** / **Modelo 3D** / **Probar con un ejemplo**.
-2. Ajusta la forma, el perfil, el sello y el asa en el panel izquierdo. La malla se regenera automáticamente.
-3. Cambia entre **Vista 3D** y **Contorno 2D**.
-4. Pulsa **Exportar STL**, **3MF** u **OBJ**. Los archivos se guardan en milímetros por defecto en `Documentos\Cortador3D\Exportaciones`.
-5. Guarda el proyecto con **Guardar proyecto** (`*.cortador3d`) para conservar fuente y parámetros.
-
-> En la vista 3D: arrastra con el botón izquierdo para orbitar, rueda para zoom, clic derecho o central para desplazar y doble clic para centrar. Si orbitas **por debajo** del plano de corte (o pulsas **Ver relieve** cuando el sello tiene dibujo), la rejilla se oculta y ves los relieves del sello; pulsa **Centrar** para volver a la vista normal.
-
----
-
-## 2. Qué incluye
-
-### Generación local sin IA
-
-Todo el camino desde la fuente hasta el archivo imprimible es geometría y procesamiento de imagen clásicos, ejecutados en segundo plano en tu equipo:
-
-1. **Imagen → máscara:** detección automática de fondo (transparencia, fondo uniforme blanco/negro/de color o foto), umbralizado Otsu o manual y limpieza morfológica.
-2. **Máscara → contorno en mm:** marching squares, clasificación de huecos, Chaikin, Douglas-Peucker adaptado a la resolución y ajuste al tamaño.
-3. **Contorno → cortador:** barrido de un perfil cerrado (pared, filo, bisel y reborde) con validación de autointersecciones; placa del sello y relieves con Clipper2; asa como tubo barrido.
-4. **Salida:** malla estanca validada (aristas abiertas, no manifold, triángulos degenerados, volumen) y exportada a STL/3MF/OBJ.
-
-No hay modelos generativos, red neuronal ni petición a servidores en este proceso: la misma entrada y los mismos parámetros producen siempre la misma malla. El panel del asistente IA está desacoplado; ni siquiera arranca un proceso de OpenCode hasta que envías un mensaje al chat o pruebas la conexión en Ajustes de IA.
-
-### Fuentes
-
-- **Imágenes:** extracción de silueta (marching squares), suavizado Chaikin, simplificación adaptada a la resolución, relleno de huecos, inversión, limpieza de ruido y filtrado de islas pequeñas.
-  - Modos de fondo: **Automático** (por defecto: detecta transparencia, fondos uniformes de cualquier color y fondos complejos), oscuro sobre claro, claro sobre oscuro, transparencia (canal alfa) y quitar color de fondo (esquinas).
-  - Umbral automático (Otsu) o manual.
-  - Detección de líneas interiores para el sello: **Automático** (por defecto: elige **Líneas oscuras** para dibujos de líneas o contornos y **Bordes (Sobel)** para siluetas rellenas, iconos transparentes o ilustraciones a color), **Líneas oscuras**, **Bordes (Sobel)** o **Sin relieve**. Las líneas se adelgazan a esqueleto de 1 px, se convierten en cordones de grosor configurable y se recortan contra la placa.
-- **Modelos 3D:** STL (binario y ASCII), OBJ y GLB (glTF 2.0 binario con transformaciones de nodos; sin Draco). La silueta se obtiene rasterizando la proyección de todos los triángulos y trazando su contorno. Eje de proyección (Z/Y/X), resolución y giro en el plano configurables.
-
-### Opciones del cortador
-
-| Bloque | Opciones |
+| Sello en vista 3D | Contorno 2D con sello |
 | --- | --- |
-| **Forma** | Ancho de la figura (30–160 mm), suavizado (0–4), simplificación (0,02–0,50 mm), área mínima de isla, conservar solo la figura principal, invertir, rellenar huecos. |
-| **Imagen** | Modo de fondo (Automático / oscuro sobre claro / claro sobre oscuro / transparencia / quitar color), umbral automático Otsu, umbral manual 0–255, limpieza de ruido (0–4 px). |
-| **Modelo 3D** | Eje de proyección, resolución 128–1024 px, giro 0–180°. |
-| **Perfil** | Altura del cortador (8–45 mm), grosor de pared (0,8–4 mm), estilo de filo (recto, bisel exterior, bisel interior, doble bisel), ancho y alto del bisel, reborde exterior activable, posición (superior/inferior), ancho (0,5–8 mm) y grosor (0,8–6 mm). Diagrama de sección en vivo. |
-| **Sello** | Activar placa y relieve, altura del rebaje (1–15 mm), grosor de placa (0,8–4 mm), **Exportar boca abajo (sin soportes)**, origen del relieve (Automático / líneas oscuras / Sobel / sin relieve), umbral de detalle, altura (0,4–3 mm), grosor de líneas (0,8–4 mm), margen a la pared, simplificación de líneas. |
-| **Asa** | Sin asa o puente arqueado, altura (5–35 mm), grosor (3–12 mm), orientación (0–180°) y anclaje en la pared. |
-| **Plantillas** | Clásico, Con sello, Con asa, Mini y Sin reborde. |
+| ![Sello 3D](docs/captura-sello.png) | ![Contorno 2D](docs/captura-2d-sello.png) |
 
-### Vista previa y salida
+## Características
 
-- **Visor 3D WPF** con iluminación que sigue a la cámara, rejilla adaptativa, materiales por región (cuerpo, placa, relieve, asa), botón **Ver relieve** para mirar el sello desde abajo y estadísticas en vivo (tamaño, triángulos, volumen, peso aproximado en PLA macizo, estanqueidad).
-- **Contorno 2D** acotado (ancho × alto), con huella del reborde, banda de pared, placa del sello y relieves.
-- **Exportación:** STL binario, 3MF (unidades en milímetros, nombre y metadatos) y OBJ. Los cortadores con sello y relieve se giran 180° al exportar (opción **Exportar boca abajo**, activada por defecto) para que el relieve se imprima sin soportes; el archivo se llama `…_boca_abajo`.
-- **Validación de malla:** cada pieza se comprueba (aristas abiertas, no manifold, triángulos degenerados, volumen) antes de exportar.
-- **Proyectos** `*.cortador3d` en JSON legible con fuente y todos los parámetros.
+- **Entrada flexible**
+  - Imágenes: PNG, JPG, BMP, GIF, TIFF.
+  - Modelos 3D: STL (binario/ASCII), OBJ y GLB (glTF 2.0).
+- **Geometría diseñada por IA (SVG)**
+  - La IA conectada (OpenCode local con visión) analiza la imagen o modelo y responde con un SVG: grupo `silhouette` (silueta y huecos) y grupo `detail` (líneas para el relieve del sello).
+  - La app interpreta el SVG (paths, polígonos, círculos, elipses, rectángulos y transformaciones simples) y lo convierte en contornos en milímetros.
+  - **Control del detalle del contorno**: suavizado con preservación de esquinas, simplificación adaptativa por curvatura y presupuesto manual de vértices.
+  - Ajuste exacto a milímetros y redondeo automático de zonas cóncavas estrechas para que quepan la pared y el reborde.
+  - Botón **Regenerar geometría con IA** en la app para pedir un nuevo diseño de la fuente actual; los ajustes de perfil/sello/asa se recalculan al instante sobre el SVG cacheado sin volver a llamar a la IA.
+- **Perfil configurable**
+  - Altura de corte, grosor de pared, estilos de filo (recto, bisel exterior/interior, doble bisel).
+  - Reborde opcional superior o inferior, siempre hacia fuera.
+- **Sello en relieve**
+  - Placa y relieves generados con operaciones booleanas (Clipper2).
+  - Exportación «boca abajo» lista para imprimir sin soportes cuando no hay asa.
+- **Asa puente opcional** con altura, diámetro y ángulo configurables.
+- **Visor 3D interactivo y plano 2D acotado**, con previsualización viva del perfil.
+- **Validación de malla**: mallas estancas, sin aristas abiertas, no manifold ni triángulos degenerados.
+- **Exportación** a STL binario, 3MF y OBJ en milímetros.
+- **Proyectos** guardables y editables en JSON (`.cortador3d`).
+- **Plantillas rápidas**: Clásico, Con sello, Con asa, Mini, Sin reborde.
+- **Asistente IA opcional** (OpenCode local o API compatible con OpenAI) que propone cambios de parámetros mediante parches JSON.
+- **Tema oscuro** con interfaz en español.
 
----
+## Requisitos
 
-## 3. Asistente IA conectado a OpenCode
+- Windows 10/11 (x64).
+- [.NET 9 SDK](https://dotnet.microsoft.com/) para compilar desde código fuente.
+- **OpenCode local** instalado y conectado (con un modelo con visión; por defecto se usa `opencode/deepseek-v4.1-flash`). La app y la CLI descubren `opencode-cli.exe` automáticamente o usan la ruta configurada en Ajustes IA / `--ai-cli`.
+- Para ejecutar la versión publicada (`dist/Cortador3D/Cortador3D.exe`) no se necesita instalar .NET, pero sí OpenCode local para generar la geometría con IA.
 
-El panel derecho es un chat integrado que conoce el contexto actual del proyecto (fuente, figura, parámetros JSON, estadísticas, avisos y errores) y puede **aplicar cambios** sobre el cortador.
+## Inicio rápido
 
-- **Bajo demanda:** el asistente aparece como «Asistente en espera» y no arranca ningún proceso ni servidor al abrir la aplicación. Se conecta la primera vez que envías un mensaje, pulsas una sugerencia o pruebas la conexión en Ajustes de IA. La generación del cortador nunca lo necesita.
-- **Conexión local (recomendado):** al usarlo por primera vez, la app detecta la instalación de OpenCode (`%APPDATA%\ai.opencode.desktop\cli\<versión>\opencode-cli.exe`), arranca un servidor privado en `127.0.0.1` con contraseña aleatoria y usa el catálogo integrado de modelos (normalmente `opencode/deepseek-v4.1-flash`). No necesita claves API. El servidor se cierra al salir de la app.
-- **Sin herramientas:** las consultas usan `/api/experimental/generate/text`, una generación puntual con el modelo indicado. El asistente no ejecuta herramientas, no lee archivos del equipo y no modifica nada por su cuenta. La imagen y la malla del cortador tampoco se envían al modelo: solo se comparte el resumen de parámetros y estadísticas descrito arriba.
-- **Cambios aplicables:** cuando pides algo como «hazlo más alto y añade un asa», el asistente responde con una frase y un bloque `cortador3d` con los parámetros que cambian. La app lo convierte en un botón **Aplicar N cambios**; al pulsarlo se actualizan los controles, se regenera la malla y se valida.
-- **Memoria breve:** se recuerdan los últimos 6 intercambios de la conversación; se reinicia al cargar otra fuente o proyecto.
-- **Alternativa:** en ⚙ **Ajustes de IA** puedes cambiar a una **API compatible con OpenAI** (URL base, modelo y clave) para usar OpenAI, OpenRouter, LM Studio u Ollama con `/v1`. La configuración se guarda en `%LOCALAPPDATA%\Cortador3D\settings.json`.
-- **Prueba de conexión** y **Reconectar** disponibles en Ajustes de IA.
-
-Para más detalles del protocolo usado: [documentación de la API de OpenCode](https://opencode.ai/docs/build/api/) y [permisos](https://opencode.ai/docs/permissions/).
-
----
-
-## 4. Compilar, ejecutar y probar
-
-Requisitos: Windows 10/11 x64 y SDK de .NET 9.
+### Ejecutar la versión publicada
 
 ```powershell
-# Compilar y ejecutar en desarrollo
-dotnet build src\Cortador3D\Cortador3D.csproj
+.\dist\Cortador3D\Cortador3D.exe
+```
+
+También puedes usar el acceso directo `Cortador3D Studio.lnk` o descargar `dist\Cortador3D-Studio-1.0-win-x64.zip`.
+
+### Compilar y ejecutar desde el código
+
+```powershell
+dotnet build Cortador3D.sln
 dotnet run --project src\Cortador3D\Cortador3D.csproj
+```
 
-# Pruebas (15 conjuntos: perfiles, barridos, sello, asa, imágenes y muestras, sello automático, fondo automático, exportación boca abajo, STL/OBJ/GLB, exportación, proyectos, errores)
-dotnet run --project tests\Cortador3D.Tests\Cortador3D.Tests.csproj
+### Uso básico
 
-# Publicar ejecutable autocontenido de un solo archivo
+1. Arrastra una imagen o un modelo 3D a la ventana, o usa los botones **Imagen / Modelo 3D**.
+2. Ajusta la forma, el perfil, el sello y el asa en las pestañas del panel izquierdo.
+3. Revisa el resultado en **Vista 3D** o **Contorno 2D**; usa **Ver relieve** para inspeccionar el sello desde abajo.
+4. Exporta en **STL**, **3MF** u **OBJ** y guarda el proyecto si quieres seguir editándolo después.
+
+### Atajos de teclado
+
+| Atajo | Acción |
+| --- | --- |
+| `Ctrl+S` | Guardar proyecto |
+| `Ctrl+O` | Abrir proyecto |
+| `Ctrl+E` | Exportar STL |
+| `Ctrl+I` | Importar imagen |
+| `Ctrl+M` | Importar modelo 3D |
+| `F5` | Reconstruir |
+| `Enter` / `Shift+Enter` | Enviar mensaje / salto de línea en el chat |
+| `Escape` | Cerrar modal |
+
+## Argumentos de línea de comandos
+
+| Argumento | Efecto |
+| --- | --- |
+| `<archivo>` o `--sample <nombre>` | Carga una imagen/modelo o una muestra incluida (`estrella.png`, `galleta.png`, `corazon.png`, `modelo_estrella.stl`). |
+| `--preset classic\|stamp\|handle\|mini\|bare` | Aplica una plantilla tras cargar. |
+| `--view 2d` | Selecciona el contorno 2D. |
+| `--view-bottom` | Orienta la cámara bajo el filo (relieve del sello). |
+| `--tab forma\|perfil\|sello\|asa` | Selecciona la pestaña de configuración. |
+| `--ai-settings` | Abre el modal de Ajustes IA. |
+| `--ai-send "<texto>"` | Envía un mensaje al asistente (conexión bajo demanda). |
+| `--ai-apply` | Aplica el parche devuelto por la IA (junto con `--ai-send`). |
+| `--screenshot <png>` / `--delay <ms>` | Captura la ventana a PNG y cierra (uso de desarrollo). |
+
+## Interfaz CLI (para agentes y automatización)
+
+El proyecto incluye una CLI (`src/Cortador3D.Cli`) pensada para que cualquier agente o script pueda inspeccionar parámetros, generar cortadores y exportarlos sin abrir la interfaz gráfica. `generate` e `inspect` usan **la misma IA conectada** (OpenCode local) para diseñar la geometría en SVG; la app solo interpreta el SVG y construye/exporta la malla.
+
+```powershell
+dotnet build Cortador3D.sln
+$cli = '.\src\Cortador3D.Cli\bin\Debug\net9.0-windows\cortador3d-cli.exe'
+& $cli options --json
+```
+
+Comandos:
+
+| Comando | Uso |
+| --- | --- |
+| `generate` (`build`, `make`) | Pide a la IA el SVG de la geometría y lo convierte/exporta a STL, 3MF u OBJ. |
+| `inspect` (`analyze`) | Pide a la IA el SVG, construye la malla y devuelve estadísticas sin escribir archivos. |
+| `ai` | Pide a la IA un parche de parámetros en lenguaje natural (sin generar malla). |
+| `options` (`params`) | Devuelve en JSON todos los parámetros, tipos, valores por defecto, rangos y valores de enums. |
+| `presets` | Lista las plantillas rápidas (`classic`, `stamp`, `handle`, `mini`, `bare`). |
+| `version` | Muestra la versión. |
+
+Opciones principales de `generate` / `inspect`:
+
+- `-i, --input <archivo>`: imagen (PNG/JPG/BMP/GIF/TIFF) o modelo (STL/OBJ/GLB); también se acepta como argumento posicional.
+- `-o, --output <archivo>` y `-f, --format <stl|3mf|obj>`.
+- `-c, --config <archivo>`: proyecto `.cortador3d` o JSON plano con parámetros de `CutterConfig`.
+- `-p, --preset <tag>`: plantilla rápida.
+- `-s, --set Parametro=valor`: sobrescribe cualquier parámetro (repetible; se aplica antes de pedir el SVG a la IA).
+- `--ai "<instrucción>"`: instrucción adicional para la IA que diseña la geometría.
+- `--svg <archivo>`: usa un SVG ya generado en vez de llamar a la IA (conversión local del SVG).
+- `--svg-out <archivo>`: guarda el SVG que ha generado la IA.
+- `--project-out <archivo>`: guarda el proyecto `.cortador3d` con la configuración usada.
+- `--json`: salida JSON estructurada (recomendada para agentes); los errores también salen como JSON con `ok: false`.
+- `--allow-invalid`: exporta aunque la malla no pase la validación de estanqueidad.
+
+Opciones de IA de geometría: `--ai-provider opencode`, `--ai-model <proveedor/modelo>` (por defecto `opencode/deepseek-v4.1-flash`), `--ai-cli <ruta>` y `--ai-timeout <segundos>` (180 por defecto). La geometría con IA requiere OpenCode local con visión; no usa el proveedor OpenAI-compatible de solo texto.
+
+Orden de aplicación de la configuración: `--config` → `--preset` → `--set` → generación del SVG por IA → conversión/exportación.
+
+Ejemplos:
+
+```powershell
+# Generar con sello y parámetros concretos (la IA diseña la silueta y los detalles)
+& $cli generate -i samples\estrella.png --preset stamp `
+  --set TargetWidthMm=85 --set WallThicknessMm=2.2 `
+  -o out\estrella_sello.stl --svg-out out\estrella.svg --project-out out\estrella.cortador3d --json
+
+# Inspeccionar sin exportar
+& $cli inspect -i samples\galleta.png --set CutHeightMm=20 --json
+
+# Instrucción adicional para la IA que diseña la geometría
+& $cli generate -i samples\estrella.png --ai "Simplifica la silueta y marca solo ojos y boca" -o out\estrella_ai.stl --json
+
+# Reutilizar un SVG ya generado por la IA (sin volver a llamar a OpenCode)
+& $cli generate -i samples\estrella.png --svg out\estrella.svg -o out\estrella.stl --json
+
+# Pedir a la IA una propuesta de parámetros (chat de configuración)
+& $cli ai "Activa el sello y añade un asa puente" --json
+```
+
+> La IA solo diseña la geometría 2D en SVG. La construcción de la malla 3D (pared, filo, reborde, sello, asa), la validación de estanqueidad y la exportación se hacen localmente a partir de ese SVG.
+
+## Asistente y generación con IA
+
+- **Generación de geometría (OpenCode local)**: al cargar una imagen o modelo, la app ejecuta el agente local de OpenCode (`opencode-cli run` con el modelo con visión), le adjunta la fuente y le pide un SVG con la silueta y los detalles. La app interpreta ese SVG y construye el cortador. Si la fuente o la configuración cambian, se reutiliza el SVG cacheado; «Regenerar geometría con IA» pide uno nuevo.
+- **Chat de parámetros**: el panel lateral usa la conexión OpenCode local (o una API compatible con OpenAI configurada en Ajustes IA) para recomendar ajustes de impresión y proponer parches JSON sobre `CutterConfig`.
+- La generación de geometría con IA requiere el proveedor **OpenCode local**; el proveedor OpenAI-compatible de solo texto se mantiene para el chat de parámetros.
+
+## Pruebas
+
+El proyecto incluye un arnés de consola con 17 conjuntos de pruebas (perfiles, barridos, asa, sello, extracción de imagen, contorno y presupuesto de vértices, conversión de SVG IA a cortador, modelo STL/OBJ/GLB, exportadores, proyectos y casos límite).
+
+```powershell
+dotnet build Cortador3D.sln
+& 'tests\Cortador3D.Tests\bin\Debug\net9.0-windows\Cortador3D.Tests.exe'
+```
+
+Salida esperada: código de salida `0` con las 17 pruebas correctas.
+
+Para regenerar las muestras incluidas:
+
+```powershell
+& 'tests\Cortador3D.Tests\bin\Debug\net9.0-windows\Cortador3D.Tests.exe' --generate-samples 'src\Cortador3D\Assets\Samples'
+```
+
+## Publicar un ejecutable autocontenido
+
+```powershell
 dotnet publish src\Cortador3D\Cortador3D.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
   -o dist\Cortador3D
 ```
 
-Dependencias NuGet: **Clipper2 2.0.0** (offset, booleanos, triangulación; licencia Boost 1.0). El resto es .NET/WPF nativo.
+## Estructura del proyecto
 
-### Estructura
-
-```
+```text
 Cortador3D/
 ├─ src/Cortador3D/
-│  ├─ MainWindow.xaml(.cs)      Interfaz, estado del proyecto, exportación
-│  ├─ MainWindow.Ai.cs          Chat, aplicación de cambios y ajustes de IA
-│  ├─ MainWindow.Dev.cs         Capturas internas y espera de IA para automatización
-│  ├─ Controls/                 SliderField, CutterViewport (3D), ContourPreview, ProfilePreview
-│  ├─ Models/                   CutterConfig, geometría, resultados
-│  ├─ Services/
-│  │  ├─ ImageShapeExtractor.cs  Máscara, Otsu, contornos, detalles, esqueleto
-│  │  ├─ ModelShapeExtractor.cs  STL/OBJ/GLB, proyección y rasterización
-│  │  ├─ MaskOps.cs              Morfología, componentes, Zhang-Suen, trazado de esqueleto
-│  │  ├─ ContourTracer.cs        Marching squares con enlaces exactos
-│  │  ├─ CutterBuilder.cs        Perfil, barrido, placa/relieve, asa, validación
-│  │  ├─ MeshBuilder.cs          Barrido de perfil/tubo y extrusión con agujeros
-│  │  ├─ Exporters.cs            STL, 3MF, OBJ
-│  │  ├─ AiService.cs            OpenCode local + API compatible OpenAI
-│  │  └─ ProjectStore.cs         Proyectos y rutas
-│  ├─ Themes/Theme.xaml          Tema oscuro, estilos y plantillas
-│  └─ Assets/                    Icono y muestras
-├─ tests/Cortador3D.Tests/       Pruebas de consola y generador de muestras
-├─ docs/                        Capturas
-├─ samples/                     Muestras para probar
-└─ dist/Cortador3D/             Publicación autocontenida
+│  ├─ MainWindow.xaml(.cs)      # UI, estado, carga, exportación y proyectos
+│  ├─ MainWindow.Ai.cs          # Chat IA perezoso y ajustes
+│  ├─ MainWindow.Dev.cs         # Utilidades de desarrollo (capturas)
+│  ├─ Models/                   # CutterConfig, geometría, malla, plantillas y resultados
+│  ├─ Services/                 # Geometría IA (SVG), malla, exportadores, IA, legacy local
+│  ├─ Controls/                 # Visor 3D, contorno 2D, perfil, sliders
+│  ├─ Themes/                   # Tema oscuro y estilos WPF
+│  └─ Assets/                   # Iconos y muestras
+├─ src/Cortador3D.Cli/          # CLI para agentes y automatización (cortador3d-cli.exe)
+├─ tests/Cortador3D.Tests/      # Arnés de pruebas y generador de muestras
+├─ samples/                     # Muestras para el usuario
+├─ docs/                        # Capturas de pantalla
+├─ dist/                        # Publicación Windows x64 y ZIP
+├─ PROJECT_INDEX.md             # Índice técnico del proyecto
+└─ project-index.json           # Índice legible por máquina
 ```
 
-### Cómo se construye la geometría (resumen)
+### Mapa de servicios
 
-1. **Fuente → máscara:** umbralizado/Otsu (imagen) o rasterización de triángulos proyectados (modelo).
-2. **Máscara → contornos en mm:** marching squares → clasificación exterior/hueco por paridad de contención → Chaikin → Douglas-Peucker adaptado a la resolución → ajuste exacto al ancho objetivo.
-3. **Cortador:** cada contorno (y cada hueco) se barre con un perfil cerrado en (desplazamiento lateral, z) que incluye pared, filo con bisel y reborde exterior. El resultado es un toroide estanco por contorno; las esquinas muy agudas se simplifican automáticamente si el reborde fuese a solaparse.
-4. **Sello:** el modo Automático decide entre líneas oscuras y bordes Sobel según la proporción de píxeles oscuros dentro de la silueta erosionada. La placa es la silueta interior desplazada hacia dentro (Clipper2, unión con la pared) y extruida; los relieves son cordones alrededor de las líneas de detalle, recortados contra la placa y extruidos hacia la masa. Al exportar con **boca abajo**, la malla se rota 180° alrededor de X (rotación real, no espejo) para que el relieve crezca hacia arriba desde la placa.
-5. **Asa:** tubo barrido sobre un puente arqueado con pies embebidos en la pared superior.
-6. **Validación:** aristas abiertas/no manifold, triángulos degenerados y volumen.
+| Servicio | Responsabilidad |
+| --- | --- |
+| `AiCutterGeometry` | Ejecuta el agente OpenCode local (fuente adjunta) y obtiene el SVG diseñado por IA |
+| `AiSvgShapeExtractor` | SVG de la IA → contornos, huecos, detalles y ajuste a mm |
+| `CutterBuilder` | Perfil, barrido, placa y relieves del sello, asa y validación |
+| `ImageShapeExtractor` / `ModelShapeExtractor` (legacy) | Pipeline heurístico local anterior; ya no se usa en la generación por defecto de la app/CLI |
+| `MeshBuilder` / `PolygonOps` | Primitivas de malla estanca y utilidades 2D |
+| `Exporters` | Exportación STL / OBJ / 3MF y rotación para impresión boca abajo |
+| `ProjectStore` | Guardado/carga de proyectos `.cortador3d` y rutas de la app |
+| `AiService` | Asistente opcional (OpenCode local o API compatible con OpenAI) |
 
----
+## Licencia
 
-## 5. Consejos de impresión
+Este proyecto se publica bajo la **Licencia de Uso Personal de Cortador3D 1.0** (ver [`LICENSE`](LICENSE)).
 
-- **Filo:** doble bisel de 0,4–0,6 mm por lado y 1,2–1,5 mm de alto; deja un filo de 0,4–0,8 mm que corta masa con muy poca presión.
-- **Pared:** 1,6–2,4 mm con boquilla de 0,4 mm (4–6 líneas). Aumenta a 3 mm si el cortador es grande.
-- **Altura:** 15–20 mm para galletas; 20–25 mm si lleva asa o sello.
-- **Reborde:** 2,5–4 mm de ancho y 1,6–2,2 mm de grosor en la parte superior.
-- **Sello:** placa de 1,6–2 mm, rebaje 3,5–5 mm, relieve 1,0–1,4 mm de alto y 1,4–1,8 mm de ancho. Deja **Exportar boca abajo** activado: el archivo se gira 180° y en el slicer se ve con el filo hacia arriba y el reborde de agarre apoyado en la cama; se imprime así, con el relieve creciendo hacia arriba desde la placa y sin soportes (la placa es un puente interior; en figuras de más de 70–80 mm valora más grosor de placa). Después se le da la vuelta al cortador para usarlo. Si añades un asa, el archivo no se gira (el asa quedaría en la cama) y el relieve necesitará soportes de árbol bajo la placa.
-- **Orientación:** sin sello, el STL/3MF se exporta con el filo en `z = 0`, la pared creciendo en `+Z` y centrado en XY. Con sello y relieve, el archivo `…_boca_abajo` se exporta en la orientación de impresión girada 180° descrita arriba.
-- Si un parámetro no cabe (reborde demasiado ancho en un hueco estrecho, sello más alto que el cortador, etc.), la app muestra un aviso claro y **no exporta** una malla inválida.
+Resumen:
 
----
+- ✅ Puedes usar, estudiar, modificar y compartir el proyecto con fines **personales**, de aprendizaje y experimentación.
+- ✅ Puedes aportar mejoras al proyecto (issues, pull requests, forks personales).
+- ❌ **No** se permite uso comercial.
+- ❌ **No** se permite su uso en negocios, empresas, actividades profesionales ni como parte de productos o servicios de pago.
 
-## 6. Notas y límites conocidos
+> Nota: al incluir la restricción de uso no comercial, esta licencia es *source-available* y no cumple la definición de «open source» de la OSI. Se distribuye así de forma intencionada para favorecer el aprendizaje y la experimentación sin uso comercial.
 
-- Formatos de imagen: los que decodifica WPF (PNG, JPG, BMP, GIF, TIFF). No se carga WebP/HEIC sin convertirlo antes.
-- Modelos: STL/OBJ/GLB sin compresión Draco y sin texturas (solo geometría). El `.gltf` con recursos externos no está soportado; usa `.glb`.
-- La extracción de detalles para el sello es 2D (modo automático, líneas oscuras o bordes sobre la imagen); no genera relieves a partir de la profundidad de un modelo 3D. Un icono o silueta totalmente liso no tiene dibujo interior que estampar: la app lo avisa y genera solo la placa, o puedes forzar Sobel si el dibujo está en los bordes.
-- El sello no se espeja: el relieve se coloca bajo la placa en las mismas coordenadas XY que la vista superior, de modo que al presionar sobre la masa el dibujo queda en la orientación correcta. Visto directamente desde abajo (botón «Ver relieve») se ve como el negativo del sello, igual que la cara de goma de un tampón.
-- El peso mostrado es una estimación con PLA macizo (1,24 g/cm³); el peso real impreso con paredes y relleno será menor.
-- La conexión OpenCode usa el modelo integrado disponible en el catálogo local; si tu instalación no expone ninguno, la app lo indica y puedes configurar una API compatible con OpenAI.
-- En modo de desarrollo existen argumentos de automatización (`--sample`, `--preset`, `--view`, `--view-bottom`, `--tab`, `--ai-send`, `--ai-apply`, `--screenshot`, `--delay`) usados para generar las capturas; no afectan al uso normal.
+Para cualquier uso comercial o empresarial, ponte en contacto con el autor.
+
+## Contribuciones
+
+Las contribuciones son bienvenidas. Antes de enviar un pull request:
+
+1. Abre un issue describiendo el cambio o problema.
+2. Ejecuta `dotnet build Cortador3D.sln` y las 17 pruebas.
+3. La geometría 2D se obtiene por IA (SVG de OpenCode local); mantén la construcción de malla, validación y exportación (`CutterBuilder`, `MeshBuilder`, `Exporters`) deterministas y sin llamadas de red/IA.
+4. Consulta `PROJECT_INDEX.md` para conocer los invariantes técnicos del proyecto.

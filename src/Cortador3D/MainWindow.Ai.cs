@@ -26,7 +26,7 @@ public partial class MainWindow
     private TextBlock? _typingText;
 
     private const string WelcomeMessage =
-        "¡Hola! 👋 Soy tu asistente de Cortador3D Studio. El cortador se genera en tu equipo sin IA; yo solo te ayudo con los parámetros: puedo recomendarte ajustes de impresión, revisar si el diseño es imprimible o aplicar cambios (por ejemplo, «añade un asa» o «activa el sello»). ¿Qué quieres hacer?";
+        "¡Hola! 👋 Soy tu asistente de Cortador3D Studio. La geometría del cortador se diseña con IA (OpenCode local con herramientas) y la app la convierte en malla; aquí también puedo recomendarte ajustes de impresión o aplicar cambios de parámetros (por ejemplo, «añade un asa» o «activa el sello»). ¿Qué quieres hacer?";
 
     private void InitializeAi()
     {
@@ -110,7 +110,7 @@ public partial class MainWindow
             AiStatusText.Text = _ai.StatusText;
             AiStatusText.ToolTip = _ai.DetailText;
             AiFooterText.Text = waiting
-                ? "Asistente en espera · la generación del cortador es local y no usa IA"
+                ? "Asistente en espera · la geometría del cortador se diseña con OpenCode local"
                 : connecting
                     ? "Iniciando el servidor local de OpenCode…"
                     : "Sin conexión · abre Ajustes de IA (⚙) para conectar";
@@ -324,7 +324,7 @@ public partial class MainWindow
                 _aiBusy = false;
                 AiSendButton.IsEnabled = true;
                 UpdateAiStatusUi();
-                AddAssistantMessage("No pude conectar con el asistente: " + _ai.DetailText + " La generación del cortador sigue funcionando localmente sin IA. Puedes revisar la conexión en Ajustes de IA (⚙).");
+                AddAssistantMessage("No pude conectar con el asistente: " + _ai.DetailText + " La generación de geometría con IA necesita OpenCode local conectado. Puedes revisar la conexión en Ajustes de IA (⚙).");
                 return null;
             }
             if (_typingText != null) _typingText.Text = "Pensando…";
@@ -388,31 +388,7 @@ public partial class MainWindow
 
     private void ClampConfigToUiRanges()
     {
-        _config.TargetWidthMm = Math.Clamp(_config.TargetWidthMm, 30, 160);
-        _config.SmoothingLevel = Math.Clamp(_config.SmoothingLevel, 0, 4);
-        _config.SimplifyToleranceMm = Math.Clamp(_config.SimplifyToleranceMm, 0.02, 0.5);
-        _config.MinIslandAreaMm2 = Math.Clamp(_config.MinIslandAreaMm2, 0, 150);
-        _config.Threshold = Math.Clamp(_config.Threshold, 0, 255);
-        _config.CleanupRadiusPx = Math.Clamp(_config.CleanupRadiusPx, 0, 4);
-        _config.ModelResolution = Math.Clamp(_config.ModelResolution, 128, 1024);
-        _config.ModelRotationDeg = Math.Clamp(_config.ModelRotationDeg, 0, 180);
-        _config.CutHeightMm = Math.Clamp(_config.CutHeightMm, 8, 45);
-        _config.WallThicknessMm = Math.Clamp(_config.WallThicknessMm, 0.8, 4);
-        _config.EdgeBevelWidthMm = Math.Clamp(_config.EdgeBevelWidthMm, 0, 1.5);
-        _config.EdgeBevelHeightMm = Math.Clamp(_config.EdgeBevelHeightMm, 0.2, 5);
-        _config.FlangeWidthMm = Math.Clamp(_config.FlangeWidthMm, 0.5, 8);
-        _config.FlangeThicknessMm = Math.Clamp(_config.FlangeThicknessMm, 0.8, 6);
-        _config.StampRecessMm = Math.Clamp(_config.StampRecessMm, 1, 15);
-        _config.StampPlateThicknessMm = Math.Clamp(_config.StampPlateThicknessMm, 0.8, 4);
-        _config.DetailThreshold = Math.Clamp(_config.DetailThreshold, 0, 255);
-        _config.DetailHeightMm = Math.Clamp(_config.DetailHeightMm, 0.4, 3);
-        _config.DetailWidthMm = Math.Clamp(_config.DetailWidthMm, 0.8, 4);
-        _config.DetailMarginMm = Math.Clamp(_config.DetailMarginMm, 0, 6);
-        _config.DetailSimplifyMm = Math.Clamp(_config.DetailSimplifyMm, 0.05, 0.5);
-        _config.HandleHeightMm = Math.Clamp(_config.HandleHeightMm, 5, 35);
-        _config.HandleDiameterMm = Math.Clamp(_config.HandleDiameterMm, 3, 12);
-        _config.HandleAngleDeg = Math.Clamp(_config.HandleAngleDeg, 0, 180);
-        _config.HandleFootLiftMm = Math.Clamp(_config.HandleFootLiftMm, 0.3, 3);
+        _config.ClampToUiRanges();
     }
 
     private void AiSend_Click(object sender, RoutedEventArgs e)

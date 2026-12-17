@@ -32,6 +32,7 @@ public static class CutterBuilder
                 throw new CutterBuildException($"No se puede generar el cortador: {reason} Aumenta el suavizado o reduce el tamaño de la figura.");
             var prepared = PrepareBodyLoop(pts, dMin, dMax, out bool adjusted, out string railError);
             if (!adjusted && !string.IsNullOrEmpty(railError)) throw new CutterBuildException(railError);
+            if (adjusted) diags.Add("Se redondearon ligeramente las zonas cóncavas estrechas para que quepan la pared y el reborde.");
             if (PolygonOps.SignedArea(prepared) < 0) prepared.Reverse();
             loop.Points = prepared;
             loop.Recalculate();
@@ -311,9 +312,89 @@ public static class CutterBuilder
                 return candidate;
             }
         }
+        // Fallback: progressively fillet/close tight concave corners. Sharp inward corners (armpits,
+        // star valleys, letter joints) can make the offset rails self-intersect even after collapsing
+        // short edges; a small rounded fillet is physically required for a printable manifold wall.
+        // Closing with round joins rounds concave notches just enough for the flange/wall offset to
+        // stay simple. Clipper returns dense arc points, so collapse micro-edges before validation.
+        foreach (double factor in new[] { 0.3, 0.45, 0.6, 0.8, 1.0, 1.25, 1.5, 1.85 })
+        {
+            var closed = CloseConcaveCorners(basePts, maxOff * factor);
+            if (closed is null || closed.Count < 6) continue;
+            if (PolygonOps.SignedArea(closed) < 0) closed.Reverse();
+            foreach (double simplifyFactor in new[] { 0.35, 0.55, 0.8 })
+            {
+                var candidate = simplifyFactor > 0
+                    ? CollapseShortEdges(new List<V2>(closed), maxOff * simplifyFactor)
+                    : closed;
+                if (candidate.Count < 6) continue;
+                if (PolygonOps.SignedArea(candidate) < 0) candidate.Reverse();
+                if (!PolygonOps.IsSimplePolygon(candidate, out _)) continue;
+                if (ValidateRails(candidate, dMin, dMax, out _))
+                {
+                    adjusted = true;
+                    failure = "";
+                    return candidate;
+                }
+            }
+        }
+        // Last resort: slightly inset the contour until both rails fit. This only triggers on shapes
+        // where the requested wall/flange width is marginally too large for a tight notch.
+        foreach (double inset in new[] { 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0, 1.25, 1.5, 2.0 })
+        {
+            var shrunk = InsetLoop(basePts, inset);
+            if (shrunk is null || shrunk.Count < 6) continue;
+            if (PolygonOps.SignedArea(shrunk) < 0) shrunk.Reverse();
+            if (!PolygonOps.IsSimplePolygon(shrunk, out _)) continue;
+            if (ValidateRails(shrunk, dMin, dMax, out _))
+            {
+                adjusted = true;
+                failure = "";
+                return shrunk;
+            }
+        }
         ValidateRails(basePts, dMin, dMax, out failure);
         return basePts;
     }
+
+    private static List<V2>? OffsetLoop(List<V2> pts, double delta)
+    {
+        try
+        {
+            var path = new PathD();
+            foreach (var p in pts) path.Add(new PointD(p.X, p.Y));
+            var paths = new PathsD { path };
+            var offset = Clipper.InflatePaths(paths, delta, JoinType.Round, EndType.Polygon, 2.0, 3, 0.05);
+            PathD? best = null;
+            double bestArea = 0;
+            foreach (var p in offset)
+            {
+                double a = Math.Abs(Clipper.Area(p));
+                if (a > bestArea) { bestArea = a; best = p; }
+            }
+            if (best is null || best.Count < 3) return null;
+            var result = new List<V2>(best.Count);
+            foreach (var p in best) result.Add(new V2(p.x, p.y));
+            result = PolygonOps.RemoveConsecutiveDuplicates(result, true);
+            if (result.Count >= 3 && PolygonOps.SignedArea(result) < 0) result.Reverse();
+            return result;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static List<V2>? CloseConcaveCorners(List<V2> pts, double radius)
+    {
+        if (radius <= 0.05) return null;
+        // Closing = dilate (+r) then erode (-r). Rounds concave corners, preserving convex silhouette.
+        var dilated = OffsetLoop(pts, radius);
+        if (dilated is null) return null;
+        return OffsetLoop(dilated, -radius);
+    }
+
+    private static List<V2>? InsetLoop(List<V2> pts, double distance) => distance > 0.01 ? OffsetLoop(pts, -distance) : null;
 
     private static List<V2> CollapseShortEdges(List<V2> pts, double minLen)
     {

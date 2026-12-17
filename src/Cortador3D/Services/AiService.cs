@@ -72,7 +72,7 @@ Cuando el usuario pida CAMBIAR parámetros del cortador (por ejemplo "hazlo más
 {"CutHeightMm": 24, "HandleType": "Bridge"}
 ```
 Claves válidas y valores permitidos:
-- TargetWidthMm (30–160, mm), SmoothingLevel (0–4), SimplifyToleranceMm (0.02–0.5), MinIslandAreaMm2 (0–100), KeepLargestOnly (bool), InvertMask (bool), FillHoles (bool)
+- TargetWidthMm (30–160, mm), SmoothingLevel (0–4), PreserveCorners (bool), AutoContourDetail (bool), SimplifyToleranceMm (0.01–0.2, error máximo en mm en modo automático), ContourMaxVertices (16–2000, máximo de vértices por contorno en modo manual), MinIslandAreaMm2 (0–100), KeepLargestOnly (bool), InvertMask (bool), FillHoles (bool)
 - BackgroundMode: Auto | DarkOnLight | LightOnDark | Alpha | CornerColor; AutoThreshold (bool); Threshold (0–255); CleanupRadiusPx (0–4)
 - ProjectionAxis: Z | Y | X; ModelResolution (128–1024); ModelRotationDeg (0–180)
 - CutHeightMm (8–45, mm; altura de pared), WallThicknessMm (0.8–4, mm), EdgeStyle: Straight | OuterBevel | InnerBevel | DoubleBevel, EdgeBevelWidthMm (0–1.5), EdgeBevelHeightMm (0.2–5)

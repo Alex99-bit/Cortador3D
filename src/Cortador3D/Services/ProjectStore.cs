@@ -7,7 +7,7 @@ namespace Cortador3D.Services;
 
 public sealed class ProjectFile
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
     /// <summary>"image", "model" or "none".</summary>
     public string SourceType { get; set; } = "none";
     public string SourcePath { get; set; } = "";
@@ -44,6 +44,13 @@ public static class ProjectStore
         // Ensure all defaults exist when loading projects from older versions.
         var defaults = new CutterConfig();
         if (project.Config.TargetWidthMm <= 0) project.Config.TargetWidthMm = defaults.TargetWidthMm;
+        // v1 projects stored the old coarse simplification tolerance (default 0.12 mm). Migrate to the
+        // new adaptive contour default so old projects also benefit from smooth curves.
+        if (project.Version < 2)
+        {
+            if (project.Config.SimplifyToleranceMm > 0.08) project.Config.SimplifyToleranceMm = defaults.SimplifyToleranceMm;
+            project.Version = 2;
+        }
         return project;
     }
 }

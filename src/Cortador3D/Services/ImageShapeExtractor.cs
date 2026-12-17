@@ -141,10 +141,8 @@ public static class ImageShapeExtractor
             }
         }
 
-        MaskOps.ClearBorder(mask, w, h, 1);
         int r = Math.Clamp((int)Math.Round(cfg.CleanupRadiusPx), 0, 4);
         if (r > 0) MaskOps.OpenClose(mask, w, h, r);
-        MaskOps.ClearBorder(mask, w, h, 1);
         return (mask, desc);
     }
 
@@ -224,9 +222,10 @@ public static class ImageShapeExtractor
     {
         var diagnostics = new List<string>();
         var silhouette = cfg.FillHoles ? MaskOps.FillHoles(mask, w, h) : (bool[])mask.Clone();
-        MaskOps.ClearBorder(silhouette, w, h, 1);
 
-        var rawLoops = ContourTracer.Trace(silhouette, w, h);
+        // Sub-pixel marching squares on a lightly blurred coverage field. This removes pixel
+        // staircases while keeping enough fidelity for CornerOps to detect and protect sharp corners.
+        var rawLoops = ContourTracer.TraceSoft(silhouette, w, h, 0.5);
         if (rawLoops.Count == 0) throw new ShapeExtractionException("No se pudo extraer el contorno de la figura.");
 
         // Bounding box in pixel coordinates.
@@ -313,26 +312,27 @@ public static class ImageShapeExtractor
         if (loops.Count == 0 || !loops.Any(l => !l.IsHole))
             throw new ShapeExtractionException("La figura es demasiado pequeña o fina para el tamaño indicado. Aumenta el tamaño, baja el área mínima o reduce el suavizado.");
 
-        // Smooth + simplify each loop.
+        // Smooth + simplify each loop with corner preservation and an optional vertex budget.
         int smoothing = Math.Clamp((int)Math.Round(cfg.SmoothingLevel), 0, 4);
-        // Pixel-derived contours carry pixel-sized stair-steps. Scale the simplification tolerance with
-        // resolution so small concavities never survive and break the wall/flange offsets later.
-        double requestedEps = Math.Clamp(cfg.SimplifyToleranceMm, 0, 1.0);
-        double eps = Math.Clamp(Math.Max(requestedEps, s0 * 1.25), 0.02, 2.5);
+        // Automatic detail aims for a resolution-independent chord error (in mm), controlled by the
+        // user's max-error/quality slider (legacy SimplifyToleranceMm field).
+        double autoTolerance = Math.Clamp(cfg.SimplifyToleranceMm, 0.005, 0.3);
+        int? vertexBudget = cfg.AutoContourDetail
+            ? null
+            : (int)Math.Clamp(Math.Round(cfg.ContourMaxVertices), 12, 5000);
         foreach (var l in loops)
         {
-            var pts = PolygonOps.RemoveConsecutiveDuplicates(l.Points, true);
-            if (smoothing > 0) pts = PolygonOps.ChaikinClosed(pts, smoothing);
-            if (eps > 0) pts = PolygonOps.SimplifyClosed(pts, eps);
+            var pts = ContourOps.SmoothSimplifyClosed(l.Points, smoothing, cfg.PreserveCorners,
+                autoTolerance, vertexBudget);
             pts = PolygonOps.RemoveConsecutiveDuplicates(pts, true);
             if (pts.Count < 3)
-            {
-                // Extremely thin shape: fall back to the unsmoothed contour.
                 pts = PolygonOps.RemoveConsecutiveDuplicates(l.Points, true);
-            }
             l.Points = pts;
             l.Recalculate();
         }
+        int totalVertices = loops.Sum(l => l.Points.Count);
+        diagnostics.Add($"Contorno vectorizado: {loops.Count} bucle(s), {totalVertices} vértice(s) ({(vertexBudget.HasValue ? $"máximo {vertexBudget} por contorno" : $"detalle automático, error ≤ {autoTolerance:0.###} mm")}).");
+
 
         // Final exact re-fit to target width, centred on the origin.
         double fMinX = double.MaxValue, fMinY = double.MaxValue, fMaxX = double.MinValue, fMaxY = double.MinValue;

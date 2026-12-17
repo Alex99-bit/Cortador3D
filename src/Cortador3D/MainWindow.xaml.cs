@@ -44,6 +44,14 @@ public partial class MainWindow : Window
     private int _exampleIndex;
     private string? _lastBuildError;
     private bool _bannerDismissed;
+    private readonly object _bitmapCacheLock = new();
+    private string _bitmapCachePath = "";
+    private BitmapData? _bitmapCache;
+    private string _aiSvgSourcePath = "";
+    private string _aiSvgText = "";
+    private string _aiSvgSummary = "";
+    private bool _aiSvgDetailRetryDone;
+    private CancellationTokenSource? _aiGeomCts;
 
     public MainWindow()
     {
@@ -210,6 +218,7 @@ public partial class MainWindow : Window
         if (!_initialized) return;
         SyncCombosFromConfig();
         UpdateOptionAvailability();
+        UpdateContourStatsUi();
         ProfilePreviewControl.SetConfig(_config);
         if (_shape != null) ContourPreviewControl.SetData(_shape, _config);
         UpdateAiContextCard();
@@ -225,6 +234,8 @@ public partial class MainWindow : Window
     {
         if (ThresholdField == null) return;
         ThresholdField.IsEnabled = !_config.AutoThreshold;
+        ContourToleranceField.IsEnabled = _config.AutoContourDetail;
+        ContourMaxVerticesField.IsEnabled = !_config.AutoContourDetail;
         bool hasBevel = _config.EdgeStyle != EdgeStyle.Straight;
         EdgeBevelWidthField.IsEnabled = hasBevel;
         EdgeBevelHeightField.IsEnabled = hasBevel;
@@ -232,12 +243,26 @@ public partial class MainWindow : Window
         StampEnabledPanel.IsEnabled = _config.StampEnabled;
         StampDetailPanel.IsEnabled = _config.StampEnabled && _config.DetailMode != DetailMode.None;
         HandleParamsPanel.IsEnabled = _config.HandleType != HandleType.None;
-        ImageOptionsCard.Visibility = _sourceKind == SourceKind.Model3D ? Visibility.Collapsed : Visibility.Visible;
-        ModelOptionsCard.Visibility = _sourceKind == SourceKind.Model3D ? Visibility.Visible : Visibility.Collapsed;
+        // AI-first generation: local image-reading / projection option cards are kept only for compatibility.
+        ImageOptionsCard.Visibility = Visibility.Collapsed;
+        ModelOptionsCard.Visibility = Visibility.Collapsed;
     }
 
     // ================================================================== source loading
-    private async Task LoadSourceAsync(string path, bool markDirty)
+    private BitmapData LoadBitmapCached(string path)
+    {
+        lock (_bitmapCacheLock)
+        {
+            if (_bitmapCache != null && string.Equals(_bitmapCachePath, path, StringComparison.OrdinalIgnoreCase))
+                return _bitmapCache;
+            var bmp = ImageShapeExtractor.LoadBitmap(path);
+            _bitmapCachePath = path;
+            _bitmapCache = bmp;
+            return bmp;
+        }
+    }
+
+    private async Task LoadSourceAsync(string path, bool markDirty, bool forceAi = false)
     {
         if (!File.Exists(path))
         {
@@ -265,16 +290,70 @@ public partial class MainWindow : Window
             string? error = null;
             ShapeData? shape = null;
             var cfgSnap = _config.Clone();
-            await Task.Run(() =>
+
+            // Geometry is designed by the connected OpenCode agent (tools + vision) as an SVG.
+            // Only SVG parsing and 3D cutter construction/conversion happen locally.
+            bool reuseCachedSvg = !forceAi && !string.IsNullOrWhiteSpace(_aiSvgText) &&
+                                  string.Equals(_aiSvgSourcePath, path, StringComparison.OrdinalIgnoreCase);
+            string? svgText = reuseCachedSvg ? _aiSvgText : null;
+            string svgSummary = reuseCachedSvg ? _aiSvgSummary : "";
+            if (!reuseCachedSvg)
+            {
+                _aiGeomCts?.Cancel();
+                _aiGeomCts?.Dispose();
+                _aiGeomCts = new CancellationTokenSource();
+                try
+                {
+                    var aiResult = await AiCutterGeometry.GenerateSvgAsync(path, cfgSnap, null, null, null, null, _aiGeomCts.Token, 180);
+                    svgText = aiResult.Svg;
+                    svgSummary = aiResult.AgentText;
+                    _aiSvgSourcePath = path;
+                    _aiSvgText = svgText;
+                    _aiSvgSummary = svgSummary;
+                    _aiSvgDetailRetryDone = false;
+                }
+                catch (OperationCanceledException)
+                {
+                    if (version != _loadVersion) return;
+                    error = "Generación con IA cancelada.";
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+            }
+            if (version != _loadVersion) return;
+            if (error is null && !string.IsNullOrWhiteSpace(svgText))
             {
                 try
                 {
-                    shape = isImage
-                        ? ImageShapeExtractor.Extract(ImageShapeExtractor.LoadBitmap(path), cfgSnap, fileName)
-                        : ModelShapeExtractor.ExtractFromFile(path, cfgSnap);
+                    shape = AiSvgShapeExtractor.Extract(svgText!, cfgSnap, fileName + " · geometría IA (SVG)", svgSummary);
+                    if (shape.DetailLines.Count == 0 && cfgSnap.StampEnabled && cfgSnap.DetailMode != DetailMode.None && !_aiSvgDetailRetryDone)
+                    {
+                        _aiSvgDetailRetryDone = true;
+                        var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfgSnap,
+                            "CORRECCIÓN: falta el grupo <g id=\"detail\">. Debes incluir OBLIGATORIAMENTE todos los trazos interiores visibles de la imagen (ojos, boca, textos, dibujos, líneas interiores) como líneas abiertas dentro de la silueta.",
+                            null, null, null, _aiGeomCts?.Token ?? CancellationToken.None, 180);
+                        var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfgSnap, fileName + " · geometría IA (SVG)", retry.AgentText);
+                        if (retryShape.DetailLines.Count > 0)
+                        {
+                            svgText = retry.Svg;
+                            svgSummary = retry.AgentText;
+                            shape = retryShape;
+                            _aiSvgText = svgText;
+                            _aiSvgSummary = svgSummary;
+                        }
+                    }
                 }
-                catch (Exception ex) { error = ex.Message; }
-            });
+                catch (OperationCanceledException) { if (version != _loadVersion) return; }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                    _aiSvgSourcePath = "";
+                    _aiSvgText = "";
+                    _aiSvgSummary = "";
+                }
+            }
             if (version != _loadVersion) return;
             if (shape is null)
             {
@@ -370,24 +449,62 @@ public partial class MainWindow : Window
         int version = ++_buildVersion;
         var cfg = _config.Clone();
         string path = _sourcePath;
-        SourceKind kind = _sourceKind;
         string fileName = Path.GetFileName(path);
         ShapeData? newShape = null;
         BuildResult? built = null;
         string? error = null;
-        // Re-extract the 2D shape from the source on every rebuild so that ALL extraction options
-        // (threshold, fill holes, smoothing, projection axis, stamp detail extraction...) take effect.
-        await Task.Run(() =>
+
+        // Re-parse the AI-designed SVG with the current configuration. If no SVG is cached yet
+        // (e.g. a project was reopened), ask the connected AI agent to design it once.
+        string? svgText = _aiSvgText;
+        string svgSummary = _aiSvgSummary;
+        if (string.IsNullOrWhiteSpace(svgText) || !string.Equals(_aiSvgSourcePath, path, StringComparison.OrdinalIgnoreCase))
         {
             try
             {
-                newShape = kind == SourceKind.Image
-                    ? ImageShapeExtractor.Extract(ImageShapeExtractor.LoadBitmap(path), cfg, fileName)
-                    : ModelShapeExtractor.ExtractFromFile(path, cfg);
-                built = CutterBuilder.Build(newShape, cfg);
+                var aiResult = await AiCutterGeometry.GenerateSvgAsync(path, cfg, null, null, null, null, CancellationToken.None, 180);
+                svgText = aiResult.Svg;
+                svgSummary = aiResult.AgentText;
+                _aiSvgSourcePath = path;
+                _aiSvgText = svgText;
+                _aiSvgSummary = svgSummary;
             }
             catch (Exception ex) { error = ex.Message; }
-        });
+            if (version != _buildVersion) return;
+        }
+        if (error is null && !string.IsNullOrWhiteSpace(svgText))
+        {
+            try
+            {
+                newShape = AiSvgShapeExtractor.Extract(svgText!, cfg, fileName + " · geometría IA (SVG)", svgSummary);
+                if (newShape.DetailLines.Count == 0 && cfg.StampEnabled && cfg.DetailMode != DetailMode.None && !_aiSvgDetailRetryDone)
+                {
+                    _aiSvgDetailRetryDone = true;
+                    var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfg,
+                        "CORRECCIÓN: falta el grupo <g id=\"detail\">. Debes incluir OBLIGATORIAMENTE todos los trazos interiores visibles de la imagen (ojos, boca, textos, dibujos, líneas interiores) como líneas abiertas dentro de la silueta.",
+                        null, null, null, CancellationToken.None, 180);
+                    var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, fileName + " · geometría IA (SVG)", retry.AgentText);
+                    if (retryShape.DetailLines.Count > 0)
+                    {
+                        svgText = retry.Svg;
+                        svgSummary = retry.AgentText;
+                        _aiSvgText = svgText;
+                        _aiSvgSummary = svgSummary;
+                        newShape = retryShape;
+                        if (version != _buildVersion) return;
+                    }
+                }
+            }
+            catch (Exception ex) { error = ex.Message; }
+        }
+        if (newShape != null && error is null)
+        {
+            await Task.Run(() =>
+            {
+                try { built = CutterBuilder.Build(newShape, cfg); }
+                catch (Exception ex) { error = ex.Message; }
+            });
+        }
         if (version != _buildVersion) return;
         if (newShape != null)
         {
@@ -483,6 +600,7 @@ public partial class MainWindow : Window
         EmptySourcePanel.Visibility = hasSource ? Visibility.Collapsed : Visibility.Visible;
         LoadedSourcePanel.Visibility = hasSource ? Visibility.Visible : Visibility.Collapsed;
         EmptyOverlay.Visibility = hasSource ? Visibility.Collapsed : Visibility.Visible;
+        UpdateContourStatsUi();
         if (!hasSource)
         {
             SourceBadge.Text = "SIN ARCHIVO";
@@ -496,7 +614,7 @@ public partial class MainWindow : Window
         SourceNameText.Text = Path.GetFileName(_sourcePath);
         if (_sourceKind == SourceKind.Image)
         {
-            SourceTypeText.Text = "Imagen · silueta vectorizada";
+            SourceTypeText.Text = "Imagen · geometría diseñada por IA";
             SourceThumbnail.Source = LoadThumbnail(_sourcePath);
             SourceModelIcon.Visibility = Visibility.Collapsed;
             ChangeSourceText.Text = "Cambiar imagen";
@@ -504,13 +622,29 @@ public partial class MainWindow : Window
         }
         else
         {
-            SourceTypeText.Text = $"Modelo {Path.GetExtension(_sourcePath).TrimStart('.').ToUpperInvariant()} · proyección {_config.ProjectionAxis}";
+            SourceTypeText.Text = $"Modelo {Path.GetExtension(_sourcePath).TrimStart('.').ToUpperInvariant()} · geometría diseñada por IA";
             SourceThumbnail.Source = null;
             SourceModelIcon.Visibility = Visibility.Visible;
             ChangeSourceText.Text = "Cambiar modelo 3D";
             ChangeSourceIcon.Data = (Geometry)FindResource("IconCube");
         }
         SourceInfoText.Text = _shape != null ? $"Figura {_shape.WidthMm:0.#} × {_shape.HeightMm:0.#} mm" : "";
+    }
+
+    private void UpdateContourStatsUi()
+    {
+        if (ContourStatsText == null) return;
+        if (_shape == null)
+        {
+            ContourStatsText.Text = "Sin contorno";
+            return;
+        }
+        int vertices = _shape.Loops.Sum(l => l.Points.Count);
+        int outers = _shape.Loops.Count(l => !l.IsHole);
+        string mode = _config.AutoContourDetail
+            ? $"auto · error ≤ {_config.SimplifyToleranceMm:0.###} mm"
+            : $"manual · máx. {(int)_config.ContourMaxVertices} vért./contorno";
+        ContourStatsText.Text = $"{outers} contorno(s) · {vertices:N0} vértices · {_shape.DetailLines.Count} trazo(s) de relieve · {mode}";
     }
 
     private static ImageSource? LoadThumbnail(string path)
@@ -578,10 +712,28 @@ public partial class MainWindow : Window
         ShowBanner("No se encontraron los archivos de ejemplo en la carpeta Assets\\Samples de la aplicación.", true);
     }
 
+    private async void RegenerateAi_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_sourcePath) || !File.Exists(_sourcePath))
+        {
+            ShowBanner("No hay ninguna fuente cargada para regenerar con IA.", true);
+            return;
+        }
+        _aiSvgSourcePath = "";
+        _aiSvgText = "";
+        _aiSvgSummary = "";
+        _aiSvgDetailRetryDone = false;
+        await LoadSourceAsync(_sourcePath, markDirty: true, forceAi: true);
+    }
+
     private void ClearSource_Click(object sender, RoutedEventArgs e)
     {
         _loadVersion++;
         _buildTimer.Stop();
+        _aiGeomCts?.Cancel();
+        _aiSvgSourcePath = "";
+        _aiSvgText = "";
+        _aiSvgSummary = "";
         _shape = null;
         _result = null;
         _sourceKind = SourceKind.None;
@@ -605,71 +757,10 @@ public partial class MainWindow : Window
 
     private void ApplyPreset(string tag)
     {
-        _config.EdgeStyle = EdgeStyle.DoubleBevel;
-        _config.EdgeBevelWidthMm = 0.6;
-        _config.EdgeBevelHeightMm = 1.5;
-        _config.HandleType = HandleType.None;
-        _config.StampEnabled = false;
-        string toastMessage = "Plantilla aplicada. Puedes seguir ajustando cada parámetro.";
-        switch (tag)
-        {
-            case "classic":
-                _config.WallThicknessMm = 2.0;
-                _config.CutHeightMm = 18;
-                _config.FlangeEnabled = true;
-                _config.FlangePosition = FlangePosition.Top;
-                _config.FlangeWidthMm = 3.0;
-                _config.FlangeThicknessMm = 2.0;
-                break;
-            case "stamp":
-                _config.WallThicknessMm = 2.0;
-                _config.CutHeightMm = Math.Max(_config.CutHeightMm, 20);
-                _config.FlangeEnabled = true;
-                _config.FlangePosition = FlangePosition.Top;
-                _config.FlangeWidthMm = 3.0;
-                _config.FlangeThicknessMm = 2.0;
-                _config.StampEnabled = true;
-                _config.StampRecessMm = 4.5;
-                _config.StampPlateThicknessMm = 1.6;
-                _config.DetailHeightMm = 1.2;
-                _config.DetailWidthMm = 1.6;
-                _config.DetailMarginMm = 1.2;
-                _config.StampExportUpsideDown = true;
-                if (_config.DetailMode == DetailMode.None) _config.DetailMode = DetailMode.Auto;
-                toastMessage = "Sello activado · pulsa «Ver relieve» para ver el dibujo desde abajo. Se exportará boca abajo para imprimir sin soportes.";
-                break;
-            case "handle":
-                _config.WallThicknessMm = 2.0;
-                _config.CutHeightMm = Math.Max(_config.CutHeightMm, 22);
-                _config.FlangeEnabled = true;
-                _config.FlangePosition = FlangePosition.Top;
-                _config.FlangeWidthMm = 3.0;
-                _config.FlangeThicknessMm = 2.0;
-                _config.HandleType = HandleType.Bridge;
-                _config.HandleHeightMm = 14;
-                _config.HandleDiameterMm = 7;
-                _config.HandleAngleDeg = 0;
-                break;
-            case "mini":
-                _config.TargetWidthMm = 55;
-                _config.WallThicknessMm = 1.6;
-                _config.CutHeightMm = 14;
-                _config.EdgeBevelWidthMm = 0.4;
-                _config.EdgeBevelHeightMm = 1.2;
-                _config.FlangeEnabled = true;
-                _config.FlangePosition = FlangePosition.Top;
-                _config.FlangeWidthMm = 2.2;
-                _config.FlangeThicknessMm = 1.6;
-                break;
-            case "bare":
-                _config.WallThicknessMm = 1.8;
-                _config.CutHeightMm = 18;
-                _config.FlangeEnabled = false;
-                _config.EdgeStyle = EdgeStyle.OuterBevel;
-                _config.EdgeBevelWidthMm = 0.5;
-                _config.EdgeBevelHeightMm = 1.5;
-                break;
-        }
+        if (!CutterPresets.Apply(_config, tag)) return;
+        string toastMessage = tag == "stamp"
+            ? "Sello activado · pulsa «Ver relieve» para ver el dibujo desde abajo. Se exportará boca abajo para imprimir sin soportes."
+            : "Plantilla aplicada. Puedes seguir ajustando cada parámetro.";
         SyncCombosFromConfig();
         ResetBannerDismiss();
         ShowToast(toastMessage, "", true);
@@ -1083,6 +1174,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
+        try { _aiGeomCts?.Cancel(); } catch { }
         if (_forceClose) { ShutdownAi(); return; }
         if (_dirty)
         {

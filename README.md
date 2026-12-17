@@ -2,7 +2,7 @@
 
 Aplicación nativa de escritorio para Windows que convierte **imágenes** o **modelos 3D** en **cortadores de galletas imprimibles en 3D** (STL, 3MF y OBJ), con soporte opcional de sello en relieve y asa tipo puente.
 
-La generación es **100 % local, determinista y sin IA ni red**. El asistente de IA es opcional, se inicia solo bajo demanda y nunca interviene en la geometría.
+La **geometría 2D la diseña la IA conectada** (OpenCode local con visión): el modelo analiza la fuente y devuelve un SVG con la silueta y los detalles; la aplicación interpreta ese SVG y construye/exporta la malla 3D localmente de forma determinista (perfil, pared, filo, reborde, sello y asa). El pipeline heurístico local de lectura de imagen ya no se usa para generar cortadores.
 
 ![Vista principal de Cortador3D Studio](docs/captura-principal.png)
 
@@ -15,10 +15,12 @@ La generación es **100 % local, determinista y sin IA ni red**. El asistente de
 - **Entrada flexible**
   - Imágenes: PNG, JPG, BMP, GIF, TIFF.
   - Modelos 3D: STL (binario/ASCII), OBJ y GLB (glTF 2.0).
-- **Extracción de silueta**
-  - Detección automática de fondo (transparencia, fondo claro/oscuro o de color), umbral Otsu y limpieza morfológica.
-  - Trazado de contornos con marching squares, suavizado Chaikin, simplificación RDP y ajuste exacto a milímetros.
-  - Detección automática de detalles del sello (líneas oscuras o bordes Sobel + esqueletización Zhang-Suen).
+- **Geometría diseñada por IA (SVG)**
+  - La IA conectada (OpenCode local con visión) analiza la imagen o modelo y responde con un SVG: grupo `silhouette` (silueta y huecos) y grupo `detail` (líneas para el relieve del sello).
+  - La app interpreta el SVG (paths, polígonos, círculos, elipses, rectángulos y transformaciones simples) y lo convierte en contornos en milímetros.
+  - **Control del detalle del contorno**: suavizado con preservación de esquinas, simplificación adaptativa por curvatura y presupuesto manual de vértices.
+  - Ajuste exacto a milímetros y redondeo automático de zonas cóncavas estrechas para que quepan la pared y el reborde.
+  - Botón **Regenerar geometría con IA** en la app para pedir un nuevo diseño de la fuente actual; los ajustes de perfil/sello/asa se recalculan al instante sobre el SVG cacheado sin volver a llamar a la IA.
 - **Perfil configurable**
   - Altura de corte, grosor de pared, estilos de filo (recto, bisel exterior/interior, doble bisel).
   - Reborde opcional superior o inferior, siempre hacia fuera.
@@ -38,7 +40,8 @@ La generación es **100 % local, determinista y sin IA ni red**. El asistente de
 
 - Windows 10/11 (x64).
 - [.NET 9 SDK](https://dotnet.microsoft.com/) para compilar desde código fuente.
-- Para ejecutar la versión publicada (`dist/Cortador3D/Cortador3D.exe`) no se necesita instalar .NET: es un ejecutable self-contained de un solo archivo.
+- **OpenCode local** instalado y conectado (con un modelo con visión; por defecto se usa `opencode/deepseek-v4.1-flash`). La app y la CLI descubren `opencode-cli.exe` automáticamente o usan la ruta configurada en Ajustes IA / `--ai-cli`.
+- Para ejecutar la versión publicada (`dist/Cortador3D/Cortador3D.exe`) no se necesita instalar .NET, pero sí OpenCode local para generar la geometría con IA.
 
 ## Inicio rápido
 
@@ -91,25 +94,84 @@ dotnet run --project src\Cortador3D\Cortador3D.csproj
 | `--ai-apply` | Aplica el parche devuelto por la IA (junto con `--ai-send`). |
 | `--screenshot <png>` / `--delay <ms>` | Captura la ventana a PNG y cierra (uso de desarrollo). |
 
-## Asistente IA (opcional)
+## Interfaz CLI (para agentes y automatización)
 
-El asistente se conecta solo cuando lo usas por primera vez; no se lanza ningún proceso ni petición de red al arrancar.
+El proyecto incluye una CLI (`src/Cortador3D.Cli`) pensada para que cualquier agente o script pueda inspeccionar parámetros, generar cortadores y exportarlos sin abrir la interfaz gráfica. `generate` e `inspect` usan **la misma IA conectada** (OpenCode local) para diseñar la geometría en SVG; la app solo interpreta el SVG y construye/exporta la malla.
 
-- **OpenCode local**: descubre `opencode-cli.exe`, inicia un servidor local privado y usa el modelo configurado.
-- **API compatible con OpenAI**: URL base, modelo y clave API configurables desde el modal de Ajustes IA.
+```powershell
+dotnet build Cortador3D.sln
+$cli = '.\src\Cortador3D.Cli\bin\Debug\net9.0-windows\cortador3d-cli.exe'
+& $cli options --json
+```
 
-El asistente únicamente propone cambios de parámetros (parches JSON sobre `CutterConfig`); la generación de mallas siempre es local y determinista.
+Comandos:
+
+| Comando | Uso |
+| --- | --- |
+| `generate` (`build`, `make`) | Pide a la IA el SVG de la geometría y lo convierte/exporta a STL, 3MF u OBJ. |
+| `inspect` (`analyze`) | Pide a la IA el SVG, construye la malla y devuelve estadísticas sin escribir archivos. |
+| `ai` | Pide a la IA un parche de parámetros en lenguaje natural (sin generar malla). |
+| `options` (`params`) | Devuelve en JSON todos los parámetros, tipos, valores por defecto, rangos y valores de enums. |
+| `presets` | Lista las plantillas rápidas (`classic`, `stamp`, `handle`, `mini`, `bare`). |
+| `version` | Muestra la versión. |
+
+Opciones principales de `generate` / `inspect`:
+
+- `-i, --input <archivo>`: imagen (PNG/JPG/BMP/GIF/TIFF) o modelo (STL/OBJ/GLB); también se acepta como argumento posicional.
+- `-o, --output <archivo>` y `-f, --format <stl|3mf|obj>`.
+- `-c, --config <archivo>`: proyecto `.cortador3d` o JSON plano con parámetros de `CutterConfig`.
+- `-p, --preset <tag>`: plantilla rápida.
+- `-s, --set Parametro=valor`: sobrescribe cualquier parámetro (repetible; se aplica antes de pedir el SVG a la IA).
+- `--ai "<instrucción>"`: instrucción adicional para la IA que diseña la geometría.
+- `--svg <archivo>`: usa un SVG ya generado en vez de llamar a la IA (conversión local del SVG).
+- `--svg-out <archivo>`: guarda el SVG que ha generado la IA.
+- `--project-out <archivo>`: guarda el proyecto `.cortador3d` con la configuración usada.
+- `--json`: salida JSON estructurada (recomendada para agentes); los errores también salen como JSON con `ok: false`.
+- `--allow-invalid`: exporta aunque la malla no pase la validación de estanqueidad.
+
+Opciones de IA de geometría: `--ai-provider opencode`, `--ai-model <proveedor/modelo>` (por defecto `opencode/deepseek-v4.1-flash`), `--ai-cli <ruta>` y `--ai-timeout <segundos>` (180 por defecto). La geometría con IA requiere OpenCode local con visión; no usa el proveedor OpenAI-compatible de solo texto.
+
+Orden de aplicación de la configuración: `--config` → `--preset` → `--set` → generación del SVG por IA → conversión/exportación.
+
+Ejemplos:
+
+```powershell
+# Generar con sello y parámetros concretos (la IA diseña la silueta y los detalles)
+& $cli generate -i samples\estrella.png --preset stamp `
+  --set TargetWidthMm=85 --set WallThicknessMm=2.2 `
+  -o out\estrella_sello.stl --svg-out out\estrella.svg --project-out out\estrella.cortador3d --json
+
+# Inspeccionar sin exportar
+& $cli inspect -i samples\galleta.png --set CutHeightMm=20 --json
+
+# Instrucción adicional para la IA que diseña la geometría
+& $cli generate -i samples\estrella.png --ai "Simplifica la silueta y marca solo ojos y boca" -o out\estrella_ai.stl --json
+
+# Reutilizar un SVG ya generado por la IA (sin volver a llamar a OpenCode)
+& $cli generate -i samples\estrella.png --svg out\estrella.svg -o out\estrella.stl --json
+
+# Pedir a la IA una propuesta de parámetros (chat de configuración)
+& $cli ai "Activa el sello y añade un asa puente" --json
+```
+
+> La IA solo diseña la geometría 2D en SVG. La construcción de la malla 3D (pared, filo, reborde, sello, asa), la validación de estanqueidad y la exportación se hacen localmente a partir de ese SVG.
+
+## Asistente y generación con IA
+
+- **Generación de geometría (OpenCode local)**: al cargar una imagen o modelo, la app ejecuta el agente local de OpenCode (`opencode-cli run` con el modelo con visión), le adjunta la fuente y le pide un SVG con la silueta y los detalles. La app interpreta ese SVG y construye el cortador. Si la fuente o la configuración cambian, se reutiliza el SVG cacheado; «Regenerar geometría con IA» pide uno nuevo.
+- **Chat de parámetros**: el panel lateral usa la conexión OpenCode local (o una API compatible con OpenAI configurada en Ajustes IA) para recomendar ajustes de impresión y proponer parches JSON sobre `CutterConfig`.
+- La generación de geometría con IA requiere el proveedor **OpenCode local**; el proveedor OpenAI-compatible de solo texto se mantiene para el chat de parámetros.
 
 ## Pruebas
 
-El proyecto incluye un arnés de consola con 15 conjuntos de pruebas (perfiles, barridos, asa, sello, extracción de imagen, modelo STL/OBJ/GLB, exportadores, proyectos y casos límite).
+El proyecto incluye un arnés de consola con 17 conjuntos de pruebas (perfiles, barridos, asa, sello, extracción de imagen, contorno y presupuesto de vértices, conversión de SVG IA a cortador, modelo STL/OBJ/GLB, exportadores, proyectos y casos límite).
 
 ```powershell
 dotnet build Cortador3D.sln
 & 'tests\Cortador3D.Tests\bin\Debug\net9.0-windows\Cortador3D.Tests.exe'
 ```
 
-Salida esperada: código de salida `0` con las 15 pruebas correctas.
+Salida esperada: código de salida `0` con las 17 pruebas correctas.
 
 Para regenerar las muestras incluidas:
 
@@ -134,11 +196,12 @@ Cortador3D/
 │  ├─ MainWindow.xaml(.cs)      # UI, estado, carga, exportación y proyectos
 │  ├─ MainWindow.Ai.cs          # Chat IA perezoso y ajustes
 │  ├─ MainWindow.Dev.cs         # Utilidades de desarrollo (capturas)
-│  ├─ Models/                   # CutterConfig, geometría, malla y resultados
-│  ├─ Services/                 # Extracción, geometría, malla, exportadores, IA
+│  ├─ Models/                   # CutterConfig, geometría, malla, plantillas y resultados
+│  ├─ Services/                 # Geometría IA (SVG), malla, exportadores, IA, legacy local
 │  ├─ Controls/                 # Visor 3D, contorno 2D, perfil, sliders
 │  ├─ Themes/                   # Tema oscuro y estilos WPF
 │  └─ Assets/                   # Iconos y muestras
+├─ src/Cortador3D.Cli/          # CLI para agentes y automatización (cortador3d-cli.exe)
 ├─ tests/Cortador3D.Tests/      # Arnés de pruebas y generador de muestras
 ├─ samples/                     # Muestras para el usuario
 ├─ docs/                        # Capturas de pantalla
@@ -151,9 +214,10 @@ Cortador3D/
 
 | Servicio | Responsabilidad |
 | --- | --- |
-| `ImageShapeExtractor` / `MaskOps` / `ContourTracer` | Imagen → máscara → contornos y líneas de detalle |
-| `ModelShapeExtractor` | STL/OBJ/GLB → proyección rasterizada → contornos |
+| `AiCutterGeometry` | Ejecuta el agente OpenCode local (fuente adjunta) y obtiene el SVG diseñado por IA |
+| `AiSvgShapeExtractor` | SVG de la IA → contornos, huecos, detalles y ajuste a mm |
 | `CutterBuilder` | Perfil, barrido, placa y relieves del sello, asa y validación |
+| `ImageShapeExtractor` / `ModelShapeExtractor` (legacy) | Pipeline heurístico local anterior; ya no se usa en la generación por defecto de la app/CLI |
 | `MeshBuilder` / `PolygonOps` | Primitivas de malla estanca y utilidades 2D |
 | `Exporters` | Exportación STL / OBJ / 3MF y rotación para impresión boca abajo |
 | `ProjectStore` | Guardado/carga de proyectos `.cortador3d` y rutas de la app |
@@ -179,6 +243,6 @@ Para cualquier uso comercial o empresarial, ponte en contacto con el autor.
 Las contribuciones son bienvenidas. Antes de enviar un pull request:
 
 1. Abre un issue describiendo el cambio o problema.
-2. Ejecuta `dotnet build Cortador3D.sln` y las 15 pruebas.
-3. Mantén la generación local y determinista: no añadas red ni IA en `ImageShapeExtractor`, `ModelShapeExtractor`, `CutterBuilder`, `MeshBuilder`, `Exporters`, `LoadSourceAsync` ni `BuildNowAsync`.
+2. Ejecuta `dotnet build Cortador3D.sln` y las 17 pruebas.
+3. La geometría 2D se obtiene por IA (SVG de OpenCode local); mantén la construcción de malla, validación y exportación (`CutterBuilder`, `MeshBuilder`, `Exporters`) deterministas y sin llamadas de red/IA.
 4. Consulta `PROJECT_INDEX.md` para conocer los invariantes técnicos del proyecto.
