@@ -40,18 +40,24 @@ La **geometría 2D la diseña la IA conectada** (OpenCode local con visión): el
 
 - Windows 10/11 (x64).
 - [.NET 9 SDK](https://dotnet.microsoft.com/) para compilar desde código fuente.
-- **OpenCode local** instalado y conectado (con un modelo con visión; por defecto se usa `opencode/deepseek-v4.1-flash`). La app y la CLI descubren `opencode-cli.exe` automáticamente o usan la ruta configurada en Ajustes IA / `--ai-cli`.
+- **OpenCode local** instalado y conectado (con un modelo con visión; por defecto se usa `opencode-go/gpt-5.6-luna#low`, el más rápido y preciso en las pruebas locales: ~10 s). En **Ajustes IA** puedes elegir el modelo desde una lista con los modelos con visión que ofrece tu OpenCode, o escribir el identificador `proveedor/modelo[#variante]` que diseñará la geometría. La app y la CLI descubren `opencode-cli.exe` automáticamente o usan la ruta configurada en Ajustes IA / `--ai-cli`.
 - Para ejecutar la versión publicada (`dist/Cortador3D/Cortador3D.exe`) no se necesita instalar .NET, pero sí OpenCode local para generar la geometría con IA.
 
 ## Inicio rápido
 
-### Ejecutar la versión publicada
+### Instalar con el launcher (recomendado)
 
 ```powershell
-.\dist\Cortador3D\Cortador3D.exe
+.\Cortador3D-Launcher.exe
 ```
 
-También puedes usar el acceso directo `Cortador3D Studio.lnk` o descargar `dist\Cortador3D-Studio-1.0-win-x64.zip`.
+Descarga `Cortador3D-Launcher.exe` desde [Releases](https://github.com/Alex99-bit/Cortador3D/releases) y ejecútalo. La primera vez, el launcher se instala en tu perfil de Windows, crea un acceso directo en el menú Inicio y descarga la última versión de Cortador3D Studio. En las siguientes ejecuciones comprueba si hay actualizaciones y te permite instalarlas antes de abrir la aplicación. La descarga se verifica con SHA-256 y cada versión se instala en una carpeta separada para no interrumpir una versión que ya esté abierta.
+
+El launcher necesita Internet para instalar o buscar actualizaciones. Si no hay conexión, puedes abrir la última versión instalada. También puedes buscar actualizaciones desde el propio launcher.
+
+### Ejecutar manualmente sin launcher
+
+Descarga el paquete `Cortador3D-Windows-x64.zip` desde [Releases](https://github.com/Alex99-bit/Cortador3D/releases), descomprímelo y ejecuta `Cortador3D.exe`. Esta opción no instala ni actualiza automáticamente la aplicación.
 
 ### Compilar y ejecutar desde el código
 
@@ -111,6 +117,7 @@ Comandos:
 | `generate` (`build`, `make`) | Pide a la IA el SVG de la geometría y lo convierte/exporta a STL, 3MF u OBJ. |
 | `inspect` (`analyze`) | Pide a la IA el SVG, construye la malla y devuelve estadísticas sin escribir archivos. |
 | `ai` | Pide a la IA un parche de parámetros en lenguaje natural (sin generar malla). |
+| `ai-models` (`models`) | Lista los modelos ofrecidos por OpenCode, sus variantes y si admiten visión (`--vision-only`). |
 | `options` (`params`) | Devuelve en JSON todos los parámetros, tipos, valores por defecto, rangos y valores de enums. |
 | `presets` | Lista las plantillas rápidas (`classic`, `stamp`, `handle`, `mini`, `bare`). |
 | `version` | Muestra la versión. |
@@ -129,7 +136,7 @@ Opciones principales de `generate` / `inspect`:
 - `--json`: salida JSON estructurada (recomendada para agentes); los errores también salen como JSON con `ok: false`.
 - `--allow-invalid`: exporta aunque la malla no pase la validación de estanqueidad.
 
-Opciones de IA de geometría: `--ai-provider opencode`, `--ai-model <proveedor/modelo>` (por defecto `opencode/deepseek-v4.1-flash`), `--ai-cli <ruta>` y `--ai-timeout <segundos>` (180 por defecto). La geometría con IA requiere OpenCode local con visión; no usa el proveedor OpenAI-compatible de solo texto.
+Opciones de IA de geometría: `--ai-provider opencode`, `--ai-model <proveedor/modelo[#variante]>` (por defecto `opencode-go/gpt-5.6-luna#low`), `--ai-cli <ruta>` y `--ai-timeout <segundos>` (120 por defecto; la generación aborta si el modelo no responde en 60 s). Si el modelo configurado no está disponible, se prueban automáticamente modelos de respaldo. `ai-models --vision-only --json` devuelve el catálogo de OpenCode. La geometría con IA requiere OpenCode local con visión; no usa el proveedor OpenAI-compatible de solo texto.
 
 Orden de aplicación de la configuración: `--config` → `--preset` → `--set` → generación del SVG por IA → conversión/exportación.
 
@@ -158,9 +165,9 @@ Ejemplos:
 
 ## Asistente y generación con IA
 
-- **Generación de geometría (OpenCode local)**: al cargar una imagen o modelo, la app ejecuta el agente local de OpenCode (`opencode-cli run` con el modelo con visión), le adjunta la fuente y le pide un SVG con la silueta y los detalles. La app interpreta ese SVG y construye el cortador. Si la fuente o la configuración cambian, se reutiliza el SVG cacheado; «Regenerar geometría con IA» pide uno nuevo.
+- **Generación de geometría (OpenCode local)**: al cargar una imagen o modelo, la app ejecuta el agente local de OpenCode (`opencode-cli run` con el modelo seleccionado), le adjunta la fuente y le pide un SVG con la silueta y los detalles claramente visibles. El modelo debe admitir imágenes. Por defecto se usa el modelo recomendado (`opencode-go/gpt-5.6-luna#low`); en **Ajustes IA** puedes elegir cualquier otro del catálogo de OpenCode y ver sus variantes. La app interpreta y valida ese SVG antes de construir el cortador. Si la fuente o la configuración cambian, se reutiliza el SVG cacheado; «Regenerar geometría con IA» pide uno nuevo.
 - **Chat de parámetros**: el panel lateral usa la conexión OpenCode local (o una API compatible con OpenAI configurada en Ajustes IA) para recomendar ajustes de impresión y proponer parches JSON sobre `CutterConfig`.
-- La generación de geometría con IA requiere el proveedor **OpenCode local**; el proveedor OpenAI-compatible de solo texto se mantiene para el chat de parámetros.
+- La generación de geometría con IA requiere el proveedor **OpenCode local**; el proveedor OpenAI-compatible de solo texto se mantiene para el chat de parámetros. El prompt evita completar rasgos ambiguos; el conversor descarta contornos autointersectados y trazos de detalle fuera de la silueta o sobre huecos.
 
 ## Pruebas
 
@@ -179,7 +186,17 @@ Para regenerar las muestras incluidas:
 & 'tests\Cortador3D.Tests\bin\Debug\net9.0-windows\Cortador3D.Tests.exe' --generate-samples 'src\Cortador3D\Assets\Samples'
 ```
 
-## Publicar un ejecutable autocontenido
+## Publicar una release
+
+Al crear y subir un tag con formato `vX.Y.Z` (por ejemplo, `v1.1.0`), GitHub Actions compila la solución y publica estos archivos en GitHub Releases:
+
+- `Cortador3D-Launcher.exe`: launcher auto-instalable para Windows x64.
+- `Cortador3D-Windows-x64.zip`: aplicación autocontenida que descarga el launcher.
+- `checksums.txt`: sumas SHA-256 de los dos archivos.
+
+El launcher consulta la última release estable del repositorio. La aplicación y el launcher se ejecutan sin instalar .NET.
+
+## Publicar manualmente un ejecutable autocontenido
 
 ```powershell
 dotnet publish src\Cortador3D\Cortador3D.csproj -c Release -r win-x64 --self-contained true `
@@ -202,7 +219,9 @@ Cortador3D/
 │  ├─ Themes/                   # Tema oscuro y estilos WPF
 │  └─ Assets/                   # Iconos y muestras
 ├─ src/Cortador3D.Cli/          # CLI para agentes y automatización (cortador3d-cli.exe)
+├─ src/Cortador3D.Launcher/     # Launcher Windows: releases, descarga verificada y actualizaciones
 ├─ tests/Cortador3D.Tests/      # Arnés de pruebas y generador de muestras
+├─ .github/workflows/release.yml # Compilación y publicación automática al subir tags v*
 ├─ samples/                     # Muestras para el usuario
 ├─ docs/                        # Capturas de pantalla
 ├─ dist/                        # Publicación Windows x64 y ZIP

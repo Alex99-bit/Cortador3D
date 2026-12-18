@@ -24,6 +24,14 @@ public partial class MainWindow
     private Task? _aiInitTask;
     private StackPanel? _typingRow;
     private TextBlock? _typingText;
+    private bool _loadingOpenCodeModels;
+
+    private sealed class AiModelChoice(string key, string label)
+    {
+        public string Key { get; } = key;
+        public string Label { get; } = label;
+        public override string ToString() => Label;
+    }
 
     private const string WelcomeMessage =
         "¡Hola! 👋 Soy tu asistente de Cortador3D Studio. La geometría del cortador se diseña con IA (OpenCode local con herramientas) y la app la convierte en malla; aquí también puedo recomendarte ajustes de impresión o aplicar cambios de parámetros (por ejemplo, «añade un asa» o «activa el sello»). ¿Qué quieres hacer?";
@@ -424,7 +432,7 @@ public partial class MainWindow
         ProviderOpenCodeRadio.IsChecked = s.Provider != "openai";
         ProviderOpenAiRadio.IsChecked = s.Provider == "openai";
         CliPathBox.Text = s.OpenCodeCliPath;
-        OpenCodeGeometryModelBox.Text = s.OpenCodeGeometryModel;
+        PopulateGeometryModelChoices(new[] { s.OpenCodeGeometryModel }, s.OpenCodeGeometryModel, "Cargando catálogo de modelos de OpenCode…");
         BaseUrlBox.Text = s.OpenAiBaseUrl;
         ModelBox.Text = s.OpenAiModel;
         ApiKeyBox.Password = s.OpenAiApiKey;
@@ -433,6 +441,98 @@ public partial class MainWindow
         UpdateOpenCodeStatusBox();
         AiTestStatusBox.Visibility = Visibility.Collapsed;
         ModalOverlay.Visibility = Visibility.Visible;
+        _ = LoadOpenCodeModelsAsync(s.OpenCodeGeometryModel);
+    }
+
+    private string GetSelectedGeometryModel()
+    {
+        if (OpenCodeGeometryModelCombo?.SelectedItem is AiModelChoice choice && !string.IsNullOrWhiteSpace(choice.Key))
+            return choice.Key;
+        return AiService.DefaultGeometryModel;
+    }
+
+    private void PopulateGeometryModelChoices(IEnumerable<string> modelKeys, string selectedKey, string hint)
+    {
+        var choices = new List<AiModelChoice>();
+        foreach (string key in modelKeys)
+        {
+            string trimmed = key?.Trim() ?? "";
+            if (trimmed.Length == 0) continue;
+            if (choices.Any(c => string.Equals(c.Key, trimmed, StringComparison.OrdinalIgnoreCase))) continue;
+            choices.Add(new AiModelChoice(trimmed, trimmed));
+        }
+        SetGeometryModelChoices(choices, selectedKey, hint, includeRecommended: true);
+    }
+
+    private void SetGeometryModelChoices(List<AiModelChoice> choices, string? selectedKey, string hint, bool includeRecommended)
+    {
+        if (OpenCodeGeometryModelCombo == null) return;
+        if (includeRecommended)
+        {
+            choices.Insert(0, new AiModelChoice(AiService.DefaultGeometryModel,
+                $"★ Recomendado · {AiService.RecommendedGeometryModelLabel} · {AiService.DefaultGeometryModel}"));
+        }
+        string selected = (selectedKey ?? "").Trim();
+        if (selected.Length == 0) selected = AiService.DefaultGeometryModel;
+        if (!choices.Any(c => string.Equals(c.Key, selected, StringComparison.OrdinalIgnoreCase)))
+            choices.Add(new AiModelChoice(selected, $"Actual · {selected}"));
+
+        _loadingAiSettings = true;
+        try
+        {
+            OpenCodeGeometryModelCombo.ItemsSource = choices;
+            var match = choices.FirstOrDefault(c => string.Equals(c.Key, selected, StringComparison.OrdinalIgnoreCase));
+            OpenCodeGeometryModelCombo.SelectedItem = match ?? choices[0];
+        }
+        finally { _loadingAiSettings = false; }
+        if (OpenCodeModelsHint != null)
+        {
+            OpenCodeModelsHint.Text = hint;
+            OpenCodeModelsHint.ToolTip = choices.Count > 1 ? $"{choices.Count - 1} modelos disponibles" : null;
+        }
+    }
+
+    private async Task LoadOpenCodeModelsAsync(string? selectedKey)
+    {
+        if (OpenCodeGeometryModelCombo == null || _loadingOpenCodeModels) return;
+        _loadingOpenCodeModels = true;
+        string cliPath = CliPathBox?.Text?.Trim() ?? "";
+        selectedKey ??= GetSelectedGeometryModel();
+        if (RefreshModelsButton != null) RefreshModelsButton.IsEnabled = false;
+        if (OpenCodeModelsHint != null) OpenCodeModelsHint.Text = "Cargando catálogo de modelos de OpenCode…";
+        try
+        {
+            var settings = new AiSettings { Provider = "opencode", OpenCodeCliPath = cliPath };
+            var models = await AiService.ListOpenCodeModelsAsync(settings, visionOnly: true);
+            var choices = new List<AiModelChoice>();
+            foreach (var m in models)
+            {
+                string variants = m.Variants.Count > 0 ? $" · variantes: {string.Join("/", m.Variants.Take(6))}" : "";
+                choices.Add(new AiModelChoice(m.Key, $"{m.Name} · {m.Key}{variants}"));
+            }
+            string hint = models.Count > 0
+                ? $"★ El recomendado (GPT-5.6 Luna rápido) tarda ~10 s y diseña mejor la silueta. {models.Count} modelos con visión disponibles en tu OpenCode."
+                : "No se encontró ningún modelo con visión en el catálogo de OpenCode; se muestra el modelo recomendado.";
+            SetGeometryModelChoices(choices, selectedKey, hint, includeRecommended: true);
+        }
+        catch (Exception ex)
+        {
+            string msg = ex.Message.Length > 160 ? ex.Message[..160] + "…" : ex.Message;
+            var choices = new List<AiModelChoice>();
+            SetGeometryModelChoices(choices, selectedKey,
+                "No se pudo cargar el catálogo de OpenCode (" + msg + "). Se usará el modelo recomendado.",
+                includeRecommended: true);
+        }
+        finally
+        {
+            _loadingOpenCodeModels = false;
+            if (RefreshModelsButton != null) RefreshModelsButton.IsEnabled = true;
+        }
+    }
+
+    private async void RefreshModels_Click(object sender, RoutedEventArgs e)
+    {
+        await LoadOpenCodeModelsAsync(GetSelectedGeometryModel());
     }
 
     private void CloseAiSettings_Click(object sender, RoutedEventArgs e)
@@ -461,9 +561,7 @@ public partial class MainWindow
         {
             Provider = openai ? "openai" : "opencode",
             OpenCodeCliPath = CliPathBox.Text.Trim(),
-            OpenCodeGeometryModel = string.IsNullOrWhiteSpace(OpenCodeGeometryModelBox.Text)
-                ? "opencode/deepseek-v4.1-flash"
-                : OpenCodeGeometryModelBox.Text.Trim(),
+            OpenCodeGeometryModel = GetSelectedGeometryModel(),
             OpenAiBaseUrl = string.IsNullOrWhiteSpace(BaseUrlBox.Text) ? "https://api.openai.com/v1" : BaseUrlBox.Text.Trim(),
             OpenAiModel = ModelBox.Text.Trim(),
             OpenAiApiKey = ApiKeyBox.Password.Trim()

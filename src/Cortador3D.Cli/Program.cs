@@ -119,6 +119,7 @@ internal static class Program
         ["--help"] = "help", ["-h"] = "help",
         ["--version"] = "version", ["-V"] = "version",
         ["--allow-invalid"] = "allow-invalid",
+        ["--vision-only"] = "vision-only",
         ["--quiet"] = "quiet"
     };
 
@@ -158,6 +159,9 @@ internal static class Program
                     return RunPresets(parsed);
                 case "ai":
                     return await RunAiCommandAsync(parsed);
+                case "ai-models":
+                case "models":
+                    return await RunAiModelsAsync(parsed);
                 case "version":
                     WriteVersion(json);
                     return 0;
@@ -294,6 +298,7 @@ internal static class Program
                 ["tag"] = p.Tag, ["title"] = p.Title, ["description"] = p.Description
             }).ToList(),
             ["formats"] = new[] { "stl", "3mf", "obj" },
+            ["aiDefaultModel"] = AiService.DefaultGeometryModel,
             ["sourceExtensions"] = new Dictionary<string, string[]>
             {
                 ["image"] = ImageExtensions,
@@ -400,9 +405,10 @@ internal static class Program
         string? svg = null;
         string? svgSourcePath = null;
         string? aiText = null;
+        string? aiModelUsed = null;
         string? aiPrompt = a.Get("ai");
         string? svgInput = a.Get("svg");
-        double timeoutSec = 180;
+        double timeoutSec = AiCutterGeometry.DefaultTimeoutSeconds;
         if (a.Get("ai.timeout") is string timeoutText && !double.TryParse(timeoutText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out timeoutSec))
             throw new CliUsageException("--ai-timeout debe ser un número de segundos.");
         if (!string.IsNullOrWhiteSpace(svgInput) && !string.IsNullOrWhiteSpace(aiPrompt))
@@ -423,6 +429,7 @@ internal static class Program
                     fullInput, cfg, aiPrompt, aiSettings, a.Get("ai.model"), null, CancellationToken.None, timeoutSec);
                 svg = aiResult.Svg;
                 aiText = aiResult.AgentText;
+                aiModelUsed = aiResult.Model;
             }
             catch (ShapeExtractionException ex) { throw new CliRuntimeException(ex.Message, ex); }
         }
@@ -446,6 +453,7 @@ internal static class Program
                 {
                     svg = retry.Svg;
                     aiText = retry.AgentText;
+                    aiModelUsed = retry.Model;
                     shape = retryShape;
                 }
             }
@@ -525,6 +533,7 @@ internal static class Program
             {
                 ["used"] = true,
                 ["provider"] = "opencode",
+                ["model"] = aiModelUsed,
                 ["text"] = aiText
             },
             ["config"] = cfg.ToContextDictionary(),
@@ -667,6 +676,65 @@ internal static class Program
         return 0;
     }
 
+    // ------------------------------------------------------------------ commands: ai-models
+    private static async Task<int> RunAiModelsAsync(ParsedArgs a)
+    {
+        bool json = a.HasFlag("json");
+        var settings = AiSettingsStore.Load();
+        if (a.Get("ai.cli") is string cliPath && !string.IsNullOrWhiteSpace(cliPath)) settings.OpenCodeCliPath = cliPath;
+        if (a.Get("ai.provider") is string provider && !string.IsNullOrWhiteSpace(provider))
+        {
+            string p = provider.Trim().ToLowerInvariant();
+            if (p is not ("opencode" or "local"))
+                throw new CliUsageException("El catálogo de modelos solo está disponible con --ai-provider opencode.");
+        }
+        List<AiOpenCodeModel> models;
+        try
+        {
+            models = await AiService.ListOpenCodeModelsAsync(settings, visionOnly: a.HasFlag("vision-only"));
+        }
+        catch (Exception ex)
+        {
+            throw new CliRuntimeException("No se pudo consultar el catálogo de modelos de OpenCode: " + ex.Message, ex);
+        }
+        string defaultModel = AiService.DefaultGeometryModel;
+        string defaultBase = defaultModel.Split('#')[0];
+        var payload = new Dictionary<string, object?>
+        {
+            ["ok"] = true,
+            ["command"] = "ai-models",
+            ["provider"] = "opencode",
+            ["defaultModel"] = defaultModel,
+            ["recommendedLabel"] = AiService.RecommendedGeometryModelLabel,
+            ["visionOnly"] = a.HasFlag("vision-only"),
+            ["count"] = models.Count,
+            ["models"] = models.Select(m => new Dictionary<string, object?>
+            {
+                ["key"] = m.Key,
+                ["name"] = m.Name,
+                ["provider"] = m.ProviderId,
+                ["id"] = m.ModelId,
+                ["vision"] = m.SupportsVision,
+                ["variants"] = m.Variants,
+                ["recommended"] = string.Equals(m.Key, defaultBase, StringComparison.OrdinalIgnoreCase)
+            }).ToList()
+        };
+        if (json)
+        {
+            PrintJson(payload);
+            return 0;
+        }
+        Console.WriteLine($"Modelo recomendado: {defaultModel}");
+        foreach (var m in models)
+        {
+            string star = string.Equals(m.Key, defaultBase, StringComparison.OrdinalIgnoreCase) ? " ★" : "";
+            string vision = m.SupportsVision ? "visión" : "solo texto";
+            string variants = m.Variants.Count > 0 ? " · variantes: " + string.Join("/", m.Variants.Take(6)) : "";
+            Console.WriteLine($"  {m.Key,-48} {m.Name} ({vision}){variants}{star}");
+        }
+        return 0;
+    }
+
     // ------------------------------------------------------------------ config helpers
     private static CutterConfig LoadConfigAndApplyPreset(ParsedArgs a, out string? projectSource, out string? projectSourceType)
     {
@@ -780,7 +848,7 @@ internal static class Program
         if (a.Get("ai.key") is string key && !string.IsNullOrWhiteSpace(key)) settings.OpenAiApiKey = key;
         if (a.Get("ai.cli") is string cli && !string.IsNullOrWhiteSpace(cli)) settings.OpenCodeCliPath = cli;
 
-        double timeoutSec = 180;
+        double timeoutSec = AiCutterGeometry.DefaultTimeoutSeconds;
         if (a.Get("ai.timeout") is string ts && !double.TryParse(ts, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out timeoutSec))
             throw new CliUsageException("--ai-timeout debe ser un número de segundos.");
         if (timeoutSec < 5) timeoutSec = 5;
@@ -892,8 +960,10 @@ Opciones principales:
       --json                 Salida JSON para agentes/scripts.
 
 IA de geometría (OpenCode local con herramientas):
-      --ai-provider opencode  --ai-model <proveedor/modelo>  --ai-cli <ruta>
-      --ai-timeout <segundos>
+      --ai-provider opencode  --ai-model <proveedor/modelo[#variante]>  --ai-cli <ruta>
+      --ai-timeout <segundos>   (120 por defecto; aborta si no hay respuesta en 60 s)
+      Modelo recomendado por defecto: opencode-go/gpt-5.6-luna#low
+      Lista los modelos disponibles con: cortador3d-cli ai-models --vision-only --json
 
 Ejemplos:
   cortador3d-cli generate -i samples/estrella.png -p stamp -o out/estrella.stl --json
@@ -928,6 +998,20 @@ Ejemplo:
 """);
             return;
         }
+        if (cmd is "ai-models" or "models")
+        {
+            Console.WriteLine($"""
+Uso: cortador3d-cli ai-models [--vision-only] [--ai-cli <ruta>] [--json]
+
+Lista los modelos de chat que ofrece la instalación local de OpenCode, con sus
+variantes y si admiten imágenes. El modelo recomendado para diseñar cortadores
+es {AiService.DefaultGeometryModel}; puedes usarlo con --ai-model <clave>.
+
+Ejemplo:
+  cortador3d-cli ai-models --vision-only --json
+""");
+            return;
+        }
         Console.WriteLine($"""
 Cortador3D Studio CLI {Version} — generación local de cortadores de galletas + IA opcional
 
@@ -938,6 +1022,7 @@ Comandos:
   generate (build, make)   Genera y exporta un cortador (STL/3MF/OBJ).
   inspect  (analyze)       Analiza la fuente y devuelve forma, malla y diagnósticos sin exportar.
   ai                       Pide a la IA un parche de parámetros en lenguaje natural.
+  ai-models (models)       Lista los modelos ofrecidos por OpenCode (con visión y variantes).
   options  (params)        Lista parámetros, tipos, valores por defecto y rangos en JSON.
   presets  (preset)        Lista plantillas rápidas disponibles.
   version                  Muestra la versión.

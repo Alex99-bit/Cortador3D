@@ -40,7 +40,7 @@ La **geometría 2D la diseña la IA conectada** (OpenCode local con visión): el
 
 - Windows 10/11 (x64).
 - [.NET 9 SDK](https://dotnet.microsoft.com/) para compilar desde código fuente.
-- **OpenCode local** instalado y conectado (con un modelo con visión; por defecto se usa `opencode/deepseek-v4.1-flash`). En **Ajustes IA** puedes indicar el identificador `proveedor/modelo` que diseñará la geometría. La app y la CLI descubren `opencode-cli.exe` automáticamente o usan la ruta configurada en Ajustes IA / `--ai-cli`.
+- **OpenCode local** instalado y conectado (con un modelo con visión; por defecto se usa `opencode-go/gpt-5.6-luna#low`, el más rápido y preciso en las pruebas locales: ~10 s). En **Ajustes IA** puedes elegir el modelo desde una lista con los modelos con visión que ofrece tu OpenCode, o escribir el identificador `proveedor/modelo[#variante]` que diseñará la geometría. La app y la CLI descubren `opencode-cli.exe` automáticamente o usan la ruta configurada en Ajustes IA / `--ai-cli`.
 - Para ejecutar la versión publicada (`dist/Cortador3D/Cortador3D.exe`) no se necesita instalar .NET, pero sí OpenCode local para generar la geometría con IA.
 
 ## Inicio rápido
@@ -117,6 +117,7 @@ Comandos:
 | `generate` (`build`, `make`) | Pide a la IA el SVG de la geometría y lo convierte/exporta a STL, 3MF u OBJ. |
 | `inspect` (`analyze`) | Pide a la IA el SVG, construye la malla y devuelve estadísticas sin escribir archivos. |
 | `ai` | Pide a la IA un parche de parámetros en lenguaje natural (sin generar malla). |
+| `ai-models` (`models`) | Lista los modelos ofrecidos por OpenCode, sus variantes y si admiten visión (`--vision-only`). |
 | `options` (`params`) | Devuelve en JSON todos los parámetros, tipos, valores por defecto, rangos y valores de enums. |
 | `presets` | Lista las plantillas rápidas (`classic`, `stamp`, `handle`, `mini`, `bare`). |
 | `version` | Muestra la versión. |
@@ -135,7 +136,7 @@ Opciones principales de `generate` / `inspect`:
 - `--json`: salida JSON estructurada (recomendada para agentes); los errores también salen como JSON con `ok: false`.
 - `--allow-invalid`: exporta aunque la malla no pase la validación de estanqueidad.
 
-Opciones de IA de geometría: `--ai-provider opencode`, `--ai-model <proveedor/modelo>` (por defecto `opencode/deepseek-v4.1-flash`), `--ai-cli <ruta>` y `--ai-timeout <segundos>` (180 por defecto). La geometría con IA requiere OpenCode local con visión; no usa el proveedor OpenAI-compatible de solo texto.
+Opciones de IA de geometría: `--ai-provider opencode`, `--ai-model <proveedor/modelo[#variante]>` (por defecto `opencode-go/gpt-5.6-luna#low`), `--ai-cli <ruta>` y `--ai-timeout <segundos>` (120 por defecto; la generación aborta si el modelo no responde en 60 s). Si el modelo configurado no está disponible, se prueban automáticamente modelos de respaldo. `ai-models --vision-only --json` devuelve el catálogo de OpenCode. La geometría con IA requiere OpenCode local con visión; no usa el proveedor OpenAI-compatible de solo texto.
 
 Orden de aplicación de la configuración: `--config` → `--preset` → `--set` → generación del SVG por IA → conversión/exportación.
 
@@ -164,7 +165,7 @@ Ejemplos:
 
 ## Asistente y generación con IA
 
-- **Generación de geometría (OpenCode local)**: al cargar una imagen o modelo, la app ejecuta el agente local de OpenCode (`opencode-cli run` con el modelo seleccionado), le adjunta la fuente y le pide un SVG con la silueta y los detalles claramente visibles. El modelo debe admitir imágenes. La app interpreta y valida ese SVG antes de construir el cortador. Si la fuente o la configuración cambian, se reutiliza el SVG cacheado; «Regenerar geometría con IA» pide uno nuevo.
+- **Generación de geometría (OpenCode local)**: al cargar una imagen o modelo, la app ejecuta el agente local de OpenCode (`opencode-cli run` con el modelo seleccionado), le adjunta la fuente y le pide un SVG con la silueta y los detalles claramente visibles. El modelo debe admitir imágenes. Por defecto se usa el modelo recomendado (`opencode-go/gpt-5.6-luna#low`); en **Ajustes IA** puedes elegir cualquier otro del catálogo de OpenCode y ver sus variantes. La app interpreta y valida ese SVG antes de construir el cortador. Si la fuente o la configuración cambian, se reutiliza el SVG cacheado; «Regenerar geometría con IA» pide uno nuevo.
 - **Chat de parámetros**: el panel lateral usa la conexión OpenCode local (o una API compatible con OpenAI configurada en Ajustes IA) para recomendar ajustes de impresión y proponer parches JSON sobre `CutterConfig`.
 - La generación de geometría con IA requiere el proveedor **OpenCode local**; el proveedor OpenAI-compatible de solo texto se mantiene para el chat de parámetros. El prompt evita completar rasgos ambiguos; el conversor descarta contornos autointersectados y trazos de detalle fuera de la silueta o sobre huecos.
 

@@ -701,9 +701,16 @@
                         <!-- OpenCode panel -->
                         <StackPanel x:Name="OpenCodePanel" Margin="0,16,0,0">
                             <TextBlock Text="Cortador3D usa OpenCode local. El modelo elegido aquí se utiliza para diseñar la geometría del cortador y debe admitir imágenes. El asistente de chat puede usar otro modelo del catálogo de OpenCode." Style="{StaticResource HintText}" Margin="0,0,0,12"/>
-                            <TextBlock Text="Modelo para geometría (proveedor/modelo)" Style="{StaticResource FieldLabel}"/>
-                            <TextBox x:Name="OpenCodeGeometryModelBox" Style="{StaticResource AppTextBox}" Height="38" Margin="0,0,0,3" ToolTip="Identificador OpenCode, por ejemplo opencode/deepseek-v4.1-flash"/>
-                            <TextBlock Text="Ejemplo: opencode/deepseek-v4.1-flash · usa un modelo con visión; el identificador debe estar disponible en tu OpenCode." Style="{StaticResource HintText}" Margin="0,0,0,10"/>
+                            <TextBlock Text="Modelo para geometría (catálogo de OpenCode)" Style="{StaticResource FieldLabel}"/>
+                            <Grid Margin="0,0,0,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="OpenCodeGeometryModelCombo" Style="{StaticResource AppComboBox}" ToolTip="Modelos con visión ofrecidos por tu OpenCode. El recomendado es el más rápido y preciso para diseñar cortadores."/>
+                                <Button Grid.Column="1" x:Name="RefreshModelsButton" Style="{StaticResource SecondaryButton}" Content="Actualizar" Click="RefreshModels_Click" Margin="8,0,0,0" Padding="12,8"/>
+                            </Grid>
+                            <TextBlock x:Name="OpenCodeModelsHint" Text="Cargando catálogo de modelos de OpenCode…" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
                             <TextBlock Text="Ruta de opencode-cli.exe (opcional, se detecta sola)" Style="{StaticResource FieldLabel}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>

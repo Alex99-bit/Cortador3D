@@ -15,7 +15,7 @@ public sealed class AiSettings
 {
     public string Provider { get; set; } = "opencode";
     public string OpenCodeCliPath { get; set; } = "";
-    public string OpenCodeGeometryModel { get; set; } = "opencode/deepseek-v4.1-flash";
+    public string OpenCodeGeometryModel { get; set; } = AiService.DefaultGeometryModel;
     public string OpenAiBaseUrl { get; set; } = "https://api.openai.com/v1";
     public string OpenAiModel { get; set; } = "gpt-4o-mini";
     public string OpenAiApiKey { get; set; } = "";
@@ -28,6 +28,17 @@ public sealed class AiSettings
     };
 }
 
+public sealed class AiOpenCodeModel
+{
+    public string ProviderId { get; set; } = "";
+    public string ModelId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Key => $"{ProviderId}/{ModelId}";
+    public bool SupportsVision { get; set; }
+    public List<string> Variants { get; set; } = new();
+    public bool IsRecommended { get; set; }
+}
+
 public static class AiSettingsStore
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
@@ -37,7 +48,17 @@ public static class AiSettingsStore
         try
         {
             if (File.Exists(AppPaths.SettingsFile))
-                return JsonSerializer.Deserialize<AiSettings>(File.ReadAllText(AppPaths.SettingsFile), Options) ?? new AiSettings();
+            {
+                var settings = JsonSerializer.Deserialize<AiSettings>(File.ReadAllText(AppPaths.SettingsFile), Options) ?? new AiSettings();
+                // Migrate the old slow default (which could stall for minutes) to the recommended fast model.
+                if (string.IsNullOrWhiteSpace(settings.OpenCodeGeometryModel) ||
+                    string.Equals(settings.OpenCodeGeometryModel.Trim(), "opencode/deepseek-v4.1-flash", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(settings.OpenCodeGeometryModel.Trim(), "opencode/deepseek-v4.1-flash-fast", StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.OpenCodeGeometryModel = AiService.DefaultGeometryModel;
+                }
+                return settings;
+            }
         }
         catch { /* corrupt settings fall back to defaults */ }
         return new AiSettings();
@@ -65,6 +86,25 @@ public sealed class AiReply
 /// </summary>
 public sealed class AiService : IDisposable
 {
+    /// <summary>
+    /// Default model for designing cutter geometry. GPT-5.6 Luna with the "low" reasoning variant
+    /// produced accurate silhouettes/details in ~10 s in local benchmarks (much faster and more
+    /// reliable than the old opencode/deepseek-v4.1-flash default, which could stall for minutes).
+    /// </summary>
+    public const string DefaultGeometryModel = "opencode-go/gpt-5.6-luna#low";
+    public const string RecommendedGeometryModelLabel = "GPT-5.6 Luna";
+
+    /// <summary>Fallback chain used when the configured/default model is not routed by OpenCode.</summary>
+    public static readonly string[] GeometryModelFallbacks =
+    {
+        "opencode-go/gpt-5.6-luna#low",
+        "opencode/gpt-5.6-luna#low",
+        "opencode-go/gpt-5.6-luna",
+        "opencode/claude-haiku-4-5",
+        "opencode-go/deepseek-v4.1-flash#low",
+        "opencode/deepseek-v4.1-flash#low"
+    };
+
     public const string SystemPrompt = """
 Eres el asistente experto integrado en Cortador3D Studio, una aplicación de escritorio para diseñar cortadores de galletas imprimibles en 3D a partir de una imagen o un modelo 3D.
 Responde siempre en español, de forma clara, práctica y breve (máximo 8 frases salvo que el usuario pida más detalle). Eres un asistente de conversación: no tienes herramientas disponibles, no explores archivos ni carpetas y no intentes modificar nada por tu cuenta.
@@ -326,6 +366,157 @@ Nunca pidas confirmación para aplicar cambios ni digas que no puedes modificarl
         return null;
     }
 
+    /// <summary>
+    /// Lists the chat models offered by the locally installed OpenCode (optionally only those that accept
+    /// image input). Starts a short-lived private OpenCode server to read its model catalogue and shuts it
+    /// down before returning, so it never disturbs the user's OpenCode session.
+    /// </summary>
+    public static async Task<List<AiOpenCodeModel>> ListOpenCodeModelsAsync(
+        AiSettings? settings = null,
+        bool visionOnly = false,
+        CancellationToken ct = default)
+    {
+        settings ??= AiSettingsStore.Load();
+        string? cli = DiscoverOpenCodeCli(settings.OpenCodeCliPath);
+        if (cli is null)
+            throw new InvalidOperationException("No se encontró opencode-cli.exe. Instala OpenCode o indica su ruta en Ajustes de IA.");
+
+        int port = GetFreeTcpPort();
+        var psi = new ProcessStartInfo
+        {
+            FileName = cli,
+            Arguments = $"serve --hostname 127.0.0.1 --port {port} --print-logs",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        var urlTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pwTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        proc.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is null) return;
+            string line = e.Data;
+            int li = line.IndexOf("server listening on", StringComparison.OrdinalIgnoreCase);
+            if (li >= 0)
+            {
+                string url = line[(li + "server listening on".Length)..].Trim();
+                if (url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) urlTcs.TrySetResult(url.TrimEnd('/'));
+            }
+            int pi = line.IndexOf("server password", StringComparison.OrdinalIgnoreCase);
+            if (pi >= 0) pwTcs.TrySetResult(line[(pi + "server password".Length)..].Trim());
+        };
+        try
+        {
+            if (!proc.Start()) throw new InvalidOperationException("No se pudo iniciar el servidor local de OpenCode.");
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
+            await Task.WhenAny(
+                Task.WhenAll(urlTcs.Task, pwTcs.Task),
+                Task.Delay(Timeout.Infinite, timeout.Token),
+                Task.Run(() =>
+                {
+                    try { proc.WaitForExit(); } catch { }
+                }));
+            ct.ThrowIfCancellationRequested();
+            if (!urlTcs.Task.IsCompleted || !pwTcs.Task.IsCompleted)
+                throw new InvalidOperationException("El servidor local de OpenCode no respondió a tiempo.");
+
+            string urlBase = await urlTcs.Task;
+            string password = await pwTcs.Task;
+            using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            JsonNode? models = null;
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                try
+                {
+                    models = await GetServerJsonStaticAsync(http, urlBase, password, "/api/model", timeout.Token);
+                    if (models?["data"] is JsonArray { Count: > 0 }) break;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { /* catalogue still loading after fresh server start */ }
+                await Task.Delay(350, timeout.Token);
+            }
+
+            var result = new List<AiOpenCodeModel>();
+            if (models?["data"] is not JsonArray arr) return result;
+            foreach (var node in arr)
+            {
+                if (node is not JsonObject mo) continue;
+                string type = mo["type"]?.GetValue<string>() ?? "chat";
+                if (!string.Equals(type, "chat", StringComparison.OrdinalIgnoreCase)) continue;
+                bool enabled = mo["enabled"]?.GetValue<bool>() ?? false;
+                string status = mo["status"]?.GetValue<string>() ?? "";
+                if (!enabled || !string.Equals(status, "active", StringComparison.OrdinalIgnoreCase)) continue;
+                string providerId = mo["providerID"]?.GetValue<string>() ?? "";
+                string modelId = mo["modelID"]?.GetValue<string>() ?? mo["id"]?.GetValue<string>() ?? "";
+                if (string.IsNullOrWhiteSpace(providerId) || string.IsNullOrWhiteSpace(modelId)) continue;
+                bool vision = false;
+                if (mo["capabilities"]?["input"] is JsonArray inputs)
+                {
+                    foreach (var input in inputs)
+                        if (string.Equals(input?.GetValue<string>(), "image", StringComparison.OrdinalIgnoreCase)) vision = true;
+                }
+                if (visionOnly && !vision) continue;
+                var variants = new List<string>();
+                if (mo["variants"] is JsonArray variantArr)
+                {
+                    foreach (var variant in variantArr)
+                    {
+                        string id = variant?["id"]?.GetValue<string>() ?? "";
+                        if (!string.IsNullOrWhiteSpace(id)) variants.Add(id);
+                    }
+                }
+                string recommendedBase = DefaultGeometryModel.Split('#')[0];
+                result.Add(new AiOpenCodeModel
+                {
+                    ProviderId = providerId,
+                    ModelId = modelId,
+                    Name = mo["name"]?.GetValue<string>() ?? modelId,
+                    SupportsVision = vision,
+                    Variants = variants,
+                    IsRecommended = string.Equals($"{providerId}/{modelId}", recommendedBase, StringComparison.OrdinalIgnoreCase)
+                });
+            }
+            return result
+                .OrderByDescending(m => m.IsRecommended)
+                .ThenBy(m => m.ProviderId, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        finally
+        {
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                    await Task.WhenAny(proc.WaitForExitAsync(), Task.Delay(1500));
+                }
+            }
+            catch { }
+            try { proc.Dispose(); } catch { }
+        }
+    }
+
+    private static async Task<JsonNode?> GetServerJsonStaticAsync(HttpClient http, string baseUrl, string password, string path, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + path);
+        string token = Convert.ToBase64String(Encoding.UTF8.GetBytes("opencode:" + password));
+        req.Headers.Authorization = new AuthenticationHeaderValue("Basic", token);
+        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        string text = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode) throw new HttpRequestException($"OpenCode respondió {(int)resp.StatusCode}");
+        return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
+    }
+
     private static Version ParseVersionPrefix(string name)
     {
         var m = Regex.Match(name, @"\d+(\.\d+){0,3}");
@@ -376,32 +567,44 @@ Nunca pidas confirmación para aplicar cambios ni digas que no puedes modificarl
 
     private async Task<JsonNode?> GetJsonAsync(string path, CancellationToken ct = default) => await SendServerAsync(HttpMethod.Get, path, null, ct);
 
-    /// <summary>Picks an active chat model. Prefers the built-in "opencode" provider, which needs no extra credentials.</summary>
+    /// <summary>Picks an active chat model. Prefers fast, reliable models from the OpenCode catalogue.</summary>
     private async Task<JsonNode?> PickOpenCodeModelAsync(CancellationToken ct)
     {
         var models = await GetJsonAsync("/api/model", ct);
         var arr = models?["data"] as JsonArray;
         if (arr is not { Count: > 0 }) return null;
-        JsonNode? preferred = null, fallback = null;
+        string[] preference =
+        {
+            "opencode-go/gpt-5.6-luna",
+            "opencode/gpt-5.6-luna",
+            "opencode/claude-haiku-4-5",
+            "opencode-go/deepseek-v4.1-flash",
+            "opencode/deepseek-v4.1-flash"
+        };
+        JsonNode? best = null;
+        int bestRank = int.MaxValue;
+        JsonNode? anyActive = null;
         foreach (var m in arr)
         {
             if (m is not JsonObject mo) continue;
             bool enabled = mo["enabled"]?.GetValue<bool>() ?? false;
             string status = mo["status"]?.GetValue<string>() ?? "";
             string pid = mo["providerID"]?.GetValue<string>() ?? "";
-            string id = mo["id"]?.GetValue<string>() ?? "";
+            string id = mo["modelID"]?.GetValue<string>() ?? mo["id"]?.GetValue<string>() ?? "";
             if (!enabled || !string.Equals(status, "active", StringComparison.OrdinalIgnoreCase)) continue;
-            if (pid == "opencode")
+            string key = $"{pid}/{id}";
+            int rank = Array.FindIndex(preference, p => string.Equals(p, key, StringComparison.OrdinalIgnoreCase));
+            if (rank >= 0 && rank < bestRank)
             {
-                if (id == "deepseek-v4.1-flash") { preferred = mo.DeepClone(); break; }
-                if (id == "deepseek-v4.1-flash-fast" && preferred is null) preferred = mo.DeepClone();
-                else if (preferred is null) preferred = mo.DeepClone();
+                bestRank = rank;
+                best = mo.DeepClone();
             }
-            else if (fallback is null) fallback = mo.DeepClone();
+            anyActive ??= mo.DeepClone();
+            if (bestRank == 0) break;
         }
-        if (preferred is not null) return preferred;
+        if (best is not null) return best;
         var def = await GetJsonAsync("/api/model/default", ct);
-        return def?["data"]?.DeepClone() ?? fallback;
+        return def?["data"]?.DeepClone() ?? anyActive;
     }
 
     private void AdoptModel(JsonNode chosen)
