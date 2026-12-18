@@ -7,10 +7,13 @@ namespace Cortador3D.Services;
 
 public sealed class ProjectFile
 {
-    public int Version { get; set; } = 2;
-    /// <summary>"image", "model" or "none".</summary>
+    public int Version { get; set; } = 3;
+    /// <summary>"image", "model", "prompt" or "none".</summary>
     public string SourceType { get; set; } = "none";
     public string SourcePath { get; set; } = "";
+    /// <summary>Cached editable AI geometry so prompt-created designs reopen without regeneration.</summary>
+    public string GeometrySvg { get; set; } = "";
+    public string GeometrySummary { get; set; } = "";
     public CutterConfig Config { get; set; } = new();
 }
 
@@ -51,6 +54,7 @@ public static class ProjectStore
             if (project.Config.SimplifyToleranceMm > 0.08) project.Config.SimplifyToleranceMm = defaults.SimplifyToleranceMm;
             project.Version = 2;
         }
+        if (project.Version < 3) project.Version = 3;
         return project;
     }
 }

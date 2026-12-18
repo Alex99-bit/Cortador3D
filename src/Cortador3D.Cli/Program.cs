@@ -358,18 +358,28 @@ internal static class Program
         var sw = Stopwatch.StartNew();
         var cfg = LoadConfigAndApplyPreset(a, out string? projectSource, out string? projectSourceType);
 
+        string? aiPrompt = a.Get("ai");
+        string? svgInput = a.Get("svg");
         string? input = a.Get("input");
         if (input is null && a.Positionals.Count > 0) input = a.Positionals[0];
         if (a.Positionals.Count > 1) throw new CliUsageException("Solo se permite un archivo de entrada posicional.");
         if (string.IsNullOrWhiteSpace(input)) input = projectSource;
-        if (string.IsNullOrWhiteSpace(input)) throw new CliUsageException("Falta la fuente: usa --input <imagen|modelo> o un archivo posicional.");
-        string fullInput = Path.GetFullPath(input);
-        if (!File.Exists(fullInput)) throw new CliRuntimeException($"No se encontró el archivo de entrada: {fullInput}");
-        string ext = Path.GetExtension(fullInput).ToLowerInvariant();
-        bool isImage = ImageExtensions.Contains(ext);
-        bool isModel = ModelShapeExtractor.SupportedExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
-        if (!isImage && !isModel)
-            throw new CliUsageException($"Formato de entrada no soportado «{ext}». Imágenes: {string.Join(", ", ImageExtensions)}. Modelos: {string.Join(", ", ModelShapeExtractor.SupportedExtensions)}.");
+        if (string.IsNullOrWhiteSpace(input) && (inspectOnly || (string.IsNullOrWhiteSpace(aiPrompt) && string.IsNullOrWhiteSpace(svgInput))))
+            throw new CliUsageException(inspectOnly
+                ? "Falta la fuente: usa --input <imagen|modelo> o un archivo posicional."
+                : "Falta una imagen/modelo o un prompt. Usa --input <archivo>, --ai \"descripción\" o --svg <archivo>.");
+        string? fullInput = null;
+        bool isImage = false, isModel = false;
+        if (!string.IsNullOrWhiteSpace(input))
+        {
+            fullInput = Path.GetFullPath(input);
+            if (!File.Exists(fullInput)) throw new CliRuntimeException($"No se encontró el archivo de entrada: {fullInput}");
+            string ext = Path.GetExtension(fullInput).ToLowerInvariant();
+            isImage = ImageExtensions.Contains(ext);
+            isModel = ModelShapeExtractor.SupportedExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+            if (!isImage && !isModel)
+                throw new CliUsageException($"Formato de entrada no soportado «{ext}». Imágenes: {string.Join(", ", ImageExtensions)}. Modelos: {string.Join(", ", ModelShapeExtractor.SupportedExtensions)}.");
+        }
 
         // Output/format resolution first so usage errors happen before heavy work.
         string? fullOutput = null;
@@ -393,8 +403,15 @@ internal static class Program
             else
             {
                 format = formatOpt ?? "stl";
-                string baseName = Path.GetFileNameWithoutExtension(fullInput) + "_cortador";
-                fullOutput = Path.Combine(Path.GetDirectoryName(fullInput) ?? Directory.GetCurrentDirectory(), baseName + "." + format);
+                string baseName = !string.IsNullOrWhiteSpace(fullInput)
+                    ? Path.GetFileNameWithoutExtension(fullInput) + "_cortador"
+                    : !string.IsNullOrWhiteSpace(svgInput)
+                        ? Path.GetFileNameWithoutExtension(svgInput) + "_cortador"
+                        : "cortador";
+                string outputDir = !string.IsNullOrWhiteSpace(fullInput)
+                    ? Path.GetDirectoryName(fullInput) ?? Directory.GetCurrentDirectory()
+                    : Directory.GetCurrentDirectory();
+                fullOutput = Path.Combine(outputDir, baseName + "." + format);
             }
         }
 
@@ -406,21 +423,35 @@ internal static class Program
         string? svgSourcePath = null;
         string? aiText = null;
         string? aiModelUsed = null;
-        string? aiPrompt = a.Get("ai");
-        string? svgInput = a.Get("svg");
         double timeoutSec = AiCutterGeometry.DefaultTimeoutSeconds;
         if (a.Get("ai.timeout") is string timeoutText && !double.TryParse(timeoutText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out timeoutSec))
             throw new CliUsageException("--ai-timeout debe ser un número de segundos.");
-        if (!string.IsNullOrWhiteSpace(svgInput) && !string.IsNullOrWhiteSpace(aiPrompt))
-            throw new CliUsageException("No combines --svg con --ai: usa un SVG ya generado o pide a la IA que genere uno nuevo.");
         if (!string.IsNullOrWhiteSpace(svgInput))
         {
             string fullSvg = Path.GetFullPath(svgInput);
             if (!File.Exists(fullSvg)) throw new CliRuntimeException($"No se encontró el SVG: {fullSvg}");
-            svg = File.ReadAllText(fullSvg);
-            svgSourcePath = fullSvg;
+            string baseSvg = File.ReadAllText(fullSvg);
+            if (!string.IsNullOrWhiteSpace(aiPrompt))
+            {
+                var aiSettings = BuildGeometryAiSettings(a);
+                try
+                {
+                    var aiResult = await AiCutterGeometry.GenerateSvgAsync(
+                        fullInput, cfg, aiPrompt, aiSettings, a.Get("ai.model"), null, CancellationToken.None,
+                        timeoutSec, currentSvg: baseSvg);
+                    svg = aiResult.Svg;
+                    aiText = aiResult.AgentText;
+                    aiModelUsed = aiResult.Model;
+                }
+                catch (ShapeExtractionException ex) { throw new CliRuntimeException(ex.Message, ex); }
+            }
+            else
+            {
+                svg = baseSvg;
+                svgSourcePath = fullSvg;
+            }
         }
-        else
+        else if (!string.IsNullOrWhiteSpace(fullInput) || !string.IsNullOrWhiteSpace(aiPrompt))
         {
             var aiSettings = BuildGeometryAiSettings(a);
             try
@@ -438,23 +469,34 @@ internal static class Program
         BuildResult result;
         try
         {
-            string sourceDesc = Path.GetFileName(fullInput) + " · geometría IA (SVG)";
+            string sourceDesc = !string.IsNullOrWhiteSpace(fullInput)
+                ? Path.GetFileName(fullInput) + " · geometría IA (SVG)"
+                : !string.IsNullOrWhiteSpace(svgSourcePath)
+                    ? Path.GetFileName(svgSourcePath) + " · geometría SVG"
+                    : "Diseño por prompt · geometría IA (SVG)";
             shape = AiSvgShapeExtractor.Extract(svg!, cfg, sourceDesc, aiText ?? "");
             if (svgSourcePath is null && aiText is not null && shape.DetailLines.Count == 0 &&
                 cfg.StampEnabled && cfg.DetailMode != DetailMode.None)
             {
                 // Retry once with an explicit correction when the model omitted interior details.
-                var retrySettings = BuildGeometryAiSettings(a);
-                var retry = await AiCutterGeometry.GenerateSvgAsync(fullInput, cfg,
-                    "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
-                    retrySettings, a.Get("ai.model"), null, CancellationToken.None, timeoutSec);
-                var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, sourceDesc, retry.AgentText);
-                if (retryShape.DetailLines.Count > 0)
+                try
                 {
-                    svg = retry.Svg;
-                    aiText = retry.AgentText;
-                    aiModelUsed = retry.Model;
-                    shape = retryShape;
+                    var retrySettings = BuildGeometryAiSettings(a);
+                    var retry = await AiCutterGeometry.GenerateSvgAsync(fullInput, cfg,
+                        "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
+                        retrySettings, a.Get("ai.model"), null, CancellationToken.None, timeoutSec, currentSvg: svg);
+                    var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, sourceDesc, retry.AgentText);
+                    if (retryShape.DetailLines.Count > 0)
+                    {
+                        svg = retry.Svg;
+                        aiText = retry.AgentText;
+                        aiModelUsed = retry.Model;
+                        shape = retryShape;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    shape.Diagnostics.Add("Se conservó la geometría original; no se pudo completar el reintento de detalles del sello: " + ex.Message);
                 }
             }
             result = CutterBuilder.Build(shape, cfg);
@@ -510,8 +552,10 @@ internal static class Program
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 ProjectStore.Save(fullProject, new ProjectFile
                 {
-                    SourceType = isImage ? "image" : "model",
-                    SourcePath = fullInput,
+                    SourceType = fullInput is null ? "prompt" : isImage ? "image" : "model",
+                    SourcePath = fullInput ?? "",
+                    GeometrySvg = svg ?? "",
+                    GeometrySummary = aiText ?? "",
                     Config = cfg.Clone()
                 });
                 projectOut = fullProject;
@@ -525,7 +569,7 @@ internal static class Program
             ["ok"] = true,
             ["command"] = inspectOnly ? "inspect" : "generate",
             ["input"] = fullInput,
-            ["sourceType"] = isImage ? "image" : "model",
+            ["sourceType"] = fullInput is null ? "prompt" : isImage ? "image" : "model",
             ["geometrySource"] = svgSourcePath is not null ? "svg-file" : "ai-opencode-svg",
             ["svgInput"] = svgSourcePath,
             ["svgOut"] = svgOut,
@@ -596,7 +640,7 @@ internal static class Program
         {
             if (inspectOnly)
             {
-                Console.WriteLine($"OK  {Path.GetFileName(fullInput)}: {shape.Loops.Count} contorno(s), {shape.Loops.Sum(l => l.Points.Count)} vértice(s), {shape.DetailLines.Count} trazo(s) de relieve");
+                Console.WriteLine($"OK  {Path.GetFileName(fullInput ?? "")}: {shape.Loops.Count} contorno(s), {shape.Loops.Sum(l => l.Points.Count)} vértice(s), {shape.DetailLines.Count} trazo(s) de relieve");
             }
             else
             {
@@ -938,21 +982,21 @@ internal static class Program
         if (cmd is "generate" or "build" or "make" or "export")
         {
             Console.WriteLine("""
-Uso: cortador3d-cli generate --input <archivo> --output <archivo> [opciones]
+Uso: cortador3d-cli generate [--input <archivo> | --ai "<descripción>"] --output <archivo> [opciones]
 
-Genera un cortador desde una imagen o modelo 3D usando la IA conectada (OpenCode
-local con herramientas), que diseña la geometría en SVG; la app la convierte a
-STL/3MF/OBJ. No se usa el pipeline heurístico local de imagen.
+Genera un cortador desde una imagen/modelo, desde una descripción de texto o a
+partir de un SVG existente. La IA de OpenCode crea o modifica la geometría SVG;
+la aplicación la convierte localmente a STL/3MF/OBJ.
 
 Opciones principales:
-  -i, --input <archivo>      Imagen (PNG/JPG/BMP/GIF/TIFF) o modelo (STL/OBJ/GLB). También posicional.
-  -o, --output <archivo>     Archivo de salida; si falta se usa <entrada>_cortador.<formato>.
+  -i, --input <archivo>      Imagen/modelo opcional en generate; también posicional.
+  -o, --output <archivo>     Archivo de salida; por defecto se usa <entrada>_cortador o cortador.<formato>.
   -f, --format <stl|3mf|obj> Formato de salida (si falta se deduce de la extensión; por defecto stl).
   -c, --config <archivo>     Proyecto .cortador3d o JSON plano con parámetros de CutterConfig.
   -p, --preset <nombre>      classic | stamp | handle | mini | bare.
   -s, --set <Parametro=valor> Sobrescribe cualquier parámetro (repetible; se aplica antes de la IA).
-      --ai "<instrucción>"   Instrucción adicional para la IA que diseña la geometría.
-      --svg <archivo>        Usa un SVG ya generado en vez de llamar a la IA (conversión local).
+      --ai "<instrucción>"   Crea desde texto, refina la fuente o modifica el SVG indicado.
+      --svg <archivo>        Convierte un SVG; si se combina con --ai, lo modifica con ese prompt.
       --svg-out <archivo>    Guarda el SVG que ha generado la IA.
       --project-out <archivo> Guarda también el proyecto .cortador3d usado.
       --name <título>        Título para el archivo 3MF.
@@ -968,6 +1012,8 @@ IA de geometría (OpenCode local con herramientas):
 Ejemplos:
   cortador3d-cli generate -i samples/estrella.png -p stamp -o out/estrella.stl --json
   cortador3d-cli generate -i samples/galleta.png --set TargetWidthMm=95 --ai "Simplifica la silueta" -o out/galleta.3mf --json
+  cortador3d-cli generate --ai "Un gato sentado con ojos sencillos para el sello" -p stamp -o out/gato.stl --json
+  cortador3d-cli generate --svg out/gato.svg --ai "Añade bigotes y acorta la cola" -o out/gato_v2.stl --json
   cortador3d-cli generate -i samples/estrella.png --svg out/estrella.svg -o out/estrella.stl --json
 """);
             return;
@@ -1013,7 +1059,7 @@ Ejemplo:
             return;
         }
         Console.WriteLine($"""
-Cortador3D Studio CLI {Version} — generación local de cortadores de galletas + IA opcional
+Cortador3D Studio CLI {Version} — diseño de geometría con IA y generación local de cortadores
 
 Uso:
   cortador3d-cli <comando> [opciones]
@@ -1036,11 +1082,11 @@ Flujo típico para un agente:
   1. cortador3d-cli options --json                       (descubrir parámetros)
   2. cortador3d-cli inspect -i imagen.png --json         (comprobar forma/malla)
   3. cortador3d-cli generate -i imagen.png -o salida.stl --set TargetWidthMm=80 --json
-  4. Con instrucción extra: cortador3d-cli generate -i imagen.png --ai "cortador con sello y asa" -o salida.stl --json
+  4. Desde texto: cortador3d-cli generate --ai "una estrella con sello" -p stamp -o salida.stl --json
+  5. Modificar SVG: cortador3d-cli generate --svg base.svg --ai "añade una sonrisa" -o nuevo.stl --json
 
-La geometría la diseña la IA conectada (OpenCode local con herramientas) en SVG; la app
-solo interpreta ese SVG y construye/exporta la malla. La generación heurística local de
-imagen no se usa en generate/inspect (sí se puede aportar un SVG ya generado con --svg).
+La geometría 2D la diseña la IA conectada (OpenCode local) en SVG; la app convierte
+ese SVG a malla 3D y exporta el resultado. «inspect» sigue necesitando una fuente.
 """);
     }
 }

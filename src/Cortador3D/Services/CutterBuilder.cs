@@ -79,8 +79,14 @@ public static class CutterBuilder
                 {
                     double width = Math.Clamp(cfg.DetailWidthMm, 0.4, 8);
                     var ribbons = new PathsD();
+                    int tooShort = 0;
                     foreach (var line in shape.DetailLines)
                     {
+                        if (PolygonOps.Perimeter(line) < Math.Max(1.5, width * 0.75))
+                        {
+                            tooShort++;
+                            continue;
+                        }
                         var poly = PolygonOps.BuildRibbon(line, width);
                         if (poly.Count >= 3 && Math.Abs(PolygonOps.SignedArea(poly)) > 1e-4)
                         {
@@ -94,7 +100,10 @@ public static class CutterBuilder
                     {
                         try
                         {
-                            var clipPaths = Clipper.InflatePaths(platePaths, -0.15, JoinType.Round, EndType.Polygon, 2.0, 3, 0.05);
+                            // Keep embossed lines clear of the inner wall. The setting is measured from
+                            // the plate edge; a small physical minimum avoids details touching the wall.
+                            double detailMargin = Math.Max(0.15, Math.Clamp(cfg.DetailMarginMm, 0, 6));
+                            var clipPaths = Clipper.InflatePaths(platePaths, -detailMargin, JoinType.Round, EndType.Polygon, 2.0, 3, 0.05);
                             var detailPaths = Clipper.Intersect(ribbons, clipPaths, FillRule.NonZero, 3);
                             var detailPolys = ClipperToPolygons(detailPaths).Where(p => p.Area() > 0.12).ToList();
                             if (detailPolys.Count > 0)
@@ -104,7 +113,7 @@ public static class CutterBuilder
                             }
                             else
                             {
-                                diags.Add("Las líneas de detalle quedaron fuera de la placa; se generó el sello sin relieve.");
+                                diags.Add($"No quedó ningún trazo dentro de la placa con el margen de {detailMargin:0.##} mm; se generó el sello sin relieve.");
                             }
                         }
                         catch
@@ -112,6 +121,16 @@ public static class CutterBuilder
                             diags.Add("No se pudo recortar el relieve contra la placa; se generó el sello solo con la placa.");
                         }
                     }
+                    else if (tooShort > 0)
+                    {
+                        diags.Add("Todos los trazos del sello eran demasiado cortos para imprimirse; se generó solo la placa base.");
+                    }
+                    if (tooShort > 0)
+                        diags.Add($"{tooShort} trazo(s) demasiado corto(s) para imprimirse con líneas de {width:0.##} mm; se omitieron del sello.");
+                }
+                else if (cfg.DetailMode != DetailMode.None)
+                {
+                    diags.Add("La geometría no contiene trazos de detalle para el sello; se generó solo la placa base.");
                 }
             }
         }

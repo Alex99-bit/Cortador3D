@@ -195,7 +195,7 @@
                                                     <TextBlock x:Name="ChangeSourceText" Text="Cambiar imagen" Margin="6,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
                                                 </StackPanel>
                                             </Button>
-                                            <Button Style="{StaticResource GhostButton}" Click="RegenerateAi_Click" Margin="0,6,0,0" HorizontalAlignment="Stretch" ToolTip="Pedir de nuevo a la IA conectada que diseñe la geometría de esta fuente">
+                                            <Button x:Name="RegenerateAiButton" Style="{StaticResource GhostButton}" Click="RegenerateAi_Click" Margin="0,6,0,0" HorizontalAlignment="Stretch" ToolTip="Pedir de nuevo a la IA conectada que diseñe la geometría de esta fuente">
                                                 <StackPanel Orientation="Horizontal">
                                                     <Path Data="{StaticResource IconSparkle}" Fill="{StaticResource AiBrush}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center"/>
                                                     <TextBlock Text="Regenerar geometría con IA" Margin="6,0,0,0" VerticalAlignment="Center"/>
@@ -205,8 +205,35 @@
                                     </StackPanel>
                                 </Border>
 
+                                <!-- PROMPT-BASED GEOMETRY DESIGN -->
+                                <Border Style="{StaticResource CardBorder}" Padding="14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock Text="DISEÑO CON PROMPT" Style="{StaticResource OverlineText}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="IA" DockPanel.Dock="Right" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource AiBrush}"/>
+                                        </DockPanel>
+                                        <TextBlock Text="Crea una forma desde texto o modifica el diseño actual; si hay una fuente cargada, la IA también la tendrá en cuenta. Para convertir detalles en relieve, activa la plantilla «Con sello»." Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,5,0,9"/>
+                                        <Grid>
+                                            <TextBox x:Name="GeometryPromptBox" Style="{StaticResource AppTextBox}" MinHeight="76" MaxHeight="150"
+                                                     Padding="10,8" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                                     VerticalContentAlignment="Top" TextChanged="GeometryPromptBox_TextChanged"
+                                                     ToolTip="Describe el cortador o los cambios que quieres. Ej.: «Un gato sentado con ojos, nariz y bigotes sencillos para el sello»."/>
+                                            <TextBlock x:Name="GeometryPromptPlaceholder" Text="Ej.: Una luna creciente con estrellas; añade tres detalles sencillos en el sello…" FontSize="12"
+                                                       Foreground="{StaticResource TextMuted}" Margin="11,9,8,0" IsHitTestVisible="False"
+                                                       TextWrapping="Wrap"/>
+                                        </Grid>
+                                        <Button x:Name="GeometryPromptButton" Style="{StaticResource PrimaryButton}" Click="GenerateFromPrompt_Click" Margin="0,9,0,0"
+                                                HorizontalAlignment="Stretch" ToolTip="Genera un cortador desde el texto o modifica la geometría actual">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                <Path Data="{StaticResource IconSparkle}" Fill="{StaticResource AccentText}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="GeometryPromptButtonText" Text="Crear cortador con prompt" Margin="7,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Border>
+
                                 <!-- PRESETS -->
-                                <StackPanel Margin="0,2,0,12">
+                                <StackPanel x:Name="PresetPanel" Margin="0,2,0,12">
                                     <TextBlock Text="PLANTILLAS RÁPIDAS" Style="{StaticResource OverlineText}" Margin="2,0,0,7"/>
                                     <WrapPanel>
                                         <Button Style="{StaticResource ChipButton}" Content="Clásico" Tag="classic" Click="Preset_Click" Margin="0,0,6,6" ToolTip="Cortador estándar: pared de 2 mm, 18 mm de alto y reborde de agarre"/>

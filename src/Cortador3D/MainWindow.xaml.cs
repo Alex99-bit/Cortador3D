@@ -16,7 +16,7 @@ using Microsoft.Win32;
 
 namespace Cortador3D;
 
-public enum SourceKind { None, Image, Model3D }
+public enum SourceKind { None, Image, Model3D, Prompt }
 
 public partial class MainWindow : Window
 {
@@ -331,17 +331,26 @@ public partial class MainWindow : Window
                     if (shape.DetailLines.Count == 0 && cfgSnap.StampEnabled && cfgSnap.DetailMode != DetailMode.None && !_aiSvgDetailRetryDone)
                     {
                         _aiSvgDetailRetryDone = true;
-                        var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfgSnap,
-                            "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
-                            AiSettingsStore.Load(), null, null, _aiGeomCts?.Token ?? CancellationToken.None, AiCutterGeometry.DefaultTimeoutSeconds);
-                        var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfgSnap, fileName + " · geometría IA (SVG)", retry.AgentText);
-                        if (retryShape.DetailLines.Count > 0)
+                        try
                         {
-                            svgText = retry.Svg;
-                            svgSummary = retry.AgentText;
-                            shape = retryShape;
-                            _aiSvgText = svgText;
-                            _aiSvgSummary = svgSummary;
+                            var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfgSnap,
+                                "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
+                                AiSettingsStore.Load(), null, null, _aiGeomCts?.Token ?? CancellationToken.None, AiCutterGeometry.DefaultTimeoutSeconds,
+                                currentSvg: svgText);
+                            var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfgSnap, fileName + " · geometría IA (SVG)", retry.AgentText);
+                            if (retryShape.DetailLines.Count > 0)
+                            {
+                                svgText = retry.Svg;
+                                svgSummary = retry.AgentText;
+                                shape = retryShape;
+                                _aiSvgText = svgText;
+                                _aiSvgSummary = svgSummary;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            if (version != _loadVersion) return;
+                            shape.Diagnostics.Add("Se conservó la geometría original; no se pudo completar el reintento de detalles del sello: " + ex.Message);
                         }
                     }
                 }
@@ -434,6 +443,12 @@ public partial class MainWindow : Window
     {
         _showBusyRequested = busy;
         BusyOverlay.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        if (GeometryPromptButton != null) GeometryPromptButton.IsEnabled = !busy;
+        if (RegenerateAiButton != null) RegenerateAiButton.IsEnabled = !busy;
+        if (ConfigTabs != null) ConfigTabs.IsEnabled = !busy;
+        if (PresetPanel != null) PresetPanel.IsEnabled = !busy;
+        if (LoadedSourcePanel != null) LoadedSourcePanel.IsEnabled = !busy;
+        if (EmptySourcePanel != null) EmptySourcePanel.IsEnabled = !busy;
     }
 
     private void ScheduleBuild()
@@ -445,11 +460,13 @@ public partial class MainWindow : Window
 
     private async Task BuildNowAsync()
     {
-        if (_shape == null || string.IsNullOrEmpty(_sourcePath) || !File.Exists(_sourcePath)) return;
+        if (_shape == null) return;
+        bool promptOnly = _sourceKind == SourceKind.Prompt;
+        if (!promptOnly && (string.IsNullOrEmpty(_sourcePath) || !File.Exists(_sourcePath))) return;
         int version = ++_buildVersion;
         var cfg = _config.Clone();
         string path = _sourcePath;
-        string fileName = Path.GetFileName(path);
+        string fileName = promptOnly ? "Diseño por prompt" : Path.GetFileName(path);
         ShapeData? newShape = null;
         BuildResult? built = null;
         string? error = null;
@@ -458,7 +475,8 @@ public partial class MainWindow : Window
         // (e.g. a project was reopened), ask the connected AI agent to design it once.
         string? svgText = _aiSvgText;
         string svgSummary = _aiSvgSummary;
-        if (string.IsNullOrWhiteSpace(svgText) || !string.Equals(_aiSvgSourcePath, path, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(svgText) ||
+            (!promptOnly && !string.Equals(_aiSvgSourcePath, path, StringComparison.OrdinalIgnoreCase)))
         {
             try
             {
@@ -477,21 +495,31 @@ public partial class MainWindow : Window
             try
             {
                 newShape = AiSvgShapeExtractor.Extract(svgText!, cfg, fileName + " · geometría IA (SVG)", svgSummary);
-                if (newShape.DetailLines.Count == 0 && cfg.StampEnabled && cfg.DetailMode != DetailMode.None && !_aiSvgDetailRetryDone)
+                if (newShape.DetailLines.Count == 0 && cfg.StampEnabled && cfg.DetailMode != DetailMode.None &&
+                    !_aiSvgDetailRetryDone && !promptOnly)
                 {
                     _aiSvgDetailRetryDone = true;
-                    var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfg,
-                        "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
-                        AiSettingsStore.Load(), null, null, CancellationToken.None, AiCutterGeometry.DefaultTimeoutSeconds);
-                    var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, fileName + " · geometría IA (SVG)", retry.AgentText);
-                    if (retryShape.DetailLines.Count > 0)
+                    try
                     {
-                        svgText = retry.Svg;
-                        svgSummary = retry.AgentText;
-                        _aiSvgText = svgText;
-                        _aiSvgSummary = svgSummary;
-                        newShape = retryShape;
+                        var retry = await AiCutterGeometry.GenerateSvgAsync(path, cfg,
+                            "REVISIÓN: faltan detalles interiores claramente distinguibles en la fuente. Añade solo los rasgos que realmente se vean; no inventes ni completes partes ambiguas. Manténlos dentro de la silueta y fuera de los huecos.",
+                            AiSettingsStore.Load(), null, null, CancellationToken.None, AiCutterGeometry.DefaultTimeoutSeconds,
+                            currentSvg: svgText);
+                        var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, fileName + " · geometría IA (SVG)", retry.AgentText);
+                        if (retryShape.DetailLines.Count > 0)
+                        {
+                            svgText = retry.Svg;
+                            svgSummary = retry.AgentText;
+                            _aiSvgText = svgText;
+                            _aiSvgSummary = svgSummary;
+                            newShape = retryShape;
+                            if (version != _buildVersion) return;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
                         if (version != _buildVersion) return;
+                        newShape.Diagnostics.Add("Se conservó la geometría actual; no se pudo completar el reintento de detalles del sello: " + ex.Message);
                     }
                 }
             }
@@ -607,11 +635,27 @@ public partial class MainWindow : Window
             SourceNameText.Text = "";
             SourceThumbnail.Source = null;
             ViewLegend.Visibility = Visibility.Collapsed;
+            UpdateGeometryPromptUi();
             return;
         }
         ViewLegend.Visibility = Visibility.Visible;
+        if (_sourceKind == SourceKind.Prompt)
+        {
+            SourceBadge.Text = "PROMPT";
+            SourceNameText.Text = "Diseño por prompt";
+            SourceTypeText.Text = "Geometría creada o editada con IA";
+            SourceInfoText.Text = _shape != null ? $"Figura {_shape.WidthMm:0.#} × {_shape.HeightMm:0.#} mm" : "";
+            SourceThumbnail.Source = null;
+            SourceModelIcon.Visibility = Visibility.Collapsed;
+            ChangeSourceButton.Visibility = Visibility.Collapsed;
+            RegenerateAiButton.Visibility = Visibility.Collapsed;
+            UpdateGeometryPromptUi();
+            return;
+        }
         SourceBadge.Text = _sourceKind == SourceKind.Image ? "IMAGEN" : "MODELO 3D";
         SourceNameText.Text = Path.GetFileName(_sourcePath);
+        ChangeSourceButton.Visibility = Visibility.Visible;
+        RegenerateAiButton.Visibility = Visibility.Visible;
         if (_sourceKind == SourceKind.Image)
         {
             SourceTypeText.Text = "Imagen · geometría diseñada por IA";
@@ -629,6 +673,7 @@ public partial class MainWindow : Window
             ChangeSourceIcon.Data = (Geometry)FindResource("IconCube");
         }
         SourceInfoText.Text = _shape != null ? $"Figura {_shape.WidthMm:0.#} × {_shape.HeightMm:0.#} mm" : "";
+        UpdateGeometryPromptUi();
     }
 
     private void UpdateContourStatsUi()
@@ -726,14 +771,203 @@ public partial class MainWindow : Window
         await LoadSourceAsync(_sourcePath, markDirty: true, forceAi: true);
     }
 
+    private void GeometryPromptBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (GeometryPromptPlaceholder != null)
+            GeometryPromptPlaceholder.Visibility = string.IsNullOrEmpty(GeometryPromptBox.Text)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+    }
+
+    private void UpdateGeometryPromptUi()
+    {
+        if (GeometryPromptButtonText == null) return;
+        bool hasGeometry = _shape != null && !string.IsNullOrWhiteSpace(_aiSvgText);
+        GeometryPromptButtonText.Text = hasGeometry ? "Modificar geometría con prompt" : "Crear cortador con prompt";
+    }
+
+    private async void GenerateFromPrompt_Click(object sender, RoutedEventArgs e)
+    {
+        string prompt = GeometryPromptBox.Text.Trim();
+        if (prompt.Length == 0)
+        {
+            ShowBanner("Escribe una descripción o los cambios que quieres aplicar en el cuadro de prompt.", true);
+            GeometryPromptBox.Focus();
+            return;
+        }
+
+        string? sourcePath = (_sourceKind is SourceKind.Image or SourceKind.Model3D) &&
+                             File.Exists(_sourcePath)
+            ? _sourcePath
+            : null;
+        string? currentSvg = _shape != null && !string.IsNullOrWhiteSpace(_aiSvgText)
+            ? _aiSvgText
+            : null;
+        SourceKind targetKind = sourcePath is null
+            ? SourceKind.Prompt
+            : _sourceKind;
+        string targetPath = sourcePath ?? "";
+        var cfg = _config.Clone();
+        var settings = AiSettingsStore.Load();
+
+        int version = ++_loadVersion;
+        ++_buildVersion;
+        _buildTimer.Stop();
+        _aiGeomCts?.Cancel();
+        _aiGeomCts?.Dispose();
+        _aiGeomCts = new CancellationTokenSource();
+        SetBusy(true);
+        ResetBannerDismiss();
+
+        try
+        {
+            var generated = await AiCutterGeometry.GenerateSvgAsync(
+                sourcePath, cfg, prompt, settings, null, null, _aiGeomCts.Token,
+                AiCutterGeometry.DefaultTimeoutSeconds, currentSvg: currentSvg);
+            if (version != _loadVersion) return;
+
+            string svg = generated.Svg;
+            string summary = generated.AgentText;
+            string description = sourcePath is null
+                ? "Diseño por prompt · geometría IA (SVG)"
+                : Path.GetFileName(sourcePath) + " · geometría IA (SVG)";
+            var shape = AiSvgShapeExtractor.Extract(svg, cfg, description, summary);
+
+            if (shape.DetailLines.Count == 0 && cfg.StampEnabled && cfg.DetailMode != DetailMode.None)
+            {
+                try
+                {
+                    var retry = await AiCutterGeometry.GenerateSvgAsync(
+                        sourcePath, cfg,
+                        "REVISIÓN DEL SELLO: añade al SVG actual unos pocos rasgos interiores reconocibles como líneas abiertas, claras y suficientemente separados para imprimirse. Respeta la silueta y el prompt original; no inventes detalles que contradigan la fuente.",
+                        settings, null, null, _aiGeomCts.Token,
+                        AiCutterGeometry.DefaultTimeoutSeconds, currentSvg: svg);
+                    if (version != _loadVersion) return;
+                    var retryShape = AiSvgShapeExtractor.Extract(retry.Svg, cfg, description, retry.AgentText);
+                    if (retryShape.DetailLines.Count > 0)
+                    {
+                        svg = retry.Svg;
+                        summary = retry.AgentText;
+                        shape = retryShape;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // Keep the first valid design if the optional stamp-detail correction fails.
+                    ShowToast("Se conservó el diseño; la IA no pudo añadir detalles de sello en el reintento.", "", false);
+                }
+            }
+
+            if (version != _loadVersion) return;
+            BuildResult? built = null;
+            string? buildError = null;
+            await Task.Run(() =>
+            {
+                try { built = CutterBuilder.Build(shape, cfg); }
+                catch (Exception ex) { buildError = ex.Message; }
+            });
+            if (version != _loadVersion) return;
+            if (built is null)
+                throw new CutterBuildException(buildError ?? "No se pudo construir la malla desde la geometría generada.");
+
+            _aiSvgSourcePath = sourcePath ?? "";
+            _aiSvgText = svg;
+            _aiSvgSummary = summary;
+            _aiSvgDetailRetryDone = true;
+            _sourceKind = targetKind;
+            _sourcePath = targetPath;
+            _shape = shape;
+            _result = built;
+            _lastBuildError = null;
+            ProjectNameText.Text = sourcePath is null
+                ? "Diseño por prompt"
+                : Path.GetFileNameWithoutExtension(sourcePath);
+            UpdateSourceUi();
+            UpdateOptionAvailability();
+            ContourPreviewControl.SetData(_shape, _config);
+            ApplyResultToUi(built, fitView: true);
+            UpdateAiContextCard();
+            MarkDirty();
+            GeometryPromptBox.Clear();
+            ShowToast("Diseño generado. Puedes seguir modificándolo con otro prompt o ajustar los parámetros.", "", true);
+        }
+        catch (OperationCanceledException)
+        {
+            if (version == _loadVersion) ShowBanner("Generación con IA cancelada.", true);
+        }
+        catch (Exception ex)
+        {
+            if (version == _loadVersion) ShowBanner("No se pudo generar el cortador con el prompt: " + ex.Message, true);
+        }
+        finally
+        {
+            if (version == _loadVersion) SetBusy(false);
+        }
+    }
+
+    private async Task<bool> ApplyStoredGeometryAsync(
+        string svg,
+        string summary,
+        SourceKind kind,
+        string sourcePath,
+        bool markDirty)
+    {
+        try
+        {
+            var cfg = _config.Clone();
+            string description = kind == SourceKind.Prompt
+                ? "Diseño por prompt · geometría IA (SVG)"
+                : Path.GetFileName(sourcePath) + " · geometría IA (SVG)";
+            var shape = AiSvgShapeExtractor.Extract(svg, cfg, description, summary);
+            BuildResult? built = null;
+            string? error = null;
+            await Task.Run(() =>
+            {
+                try { built = CutterBuilder.Build(shape, cfg); }
+                catch (Exception ex) { error = ex.Message; }
+            });
+            if (built is null)
+                throw new CutterBuildException(error ?? "No se pudo reconstruir el cortador guardado.");
+
+            _sourceKind = kind;
+            _sourcePath = sourcePath;
+            _aiSvgSourcePath = kind == SourceKind.Prompt ? "" : sourcePath;
+            _aiSvgText = svg;
+            _aiSvgSummary = summary;
+            _aiSvgDetailRetryDone = true;
+            _shape = shape;
+            _result = built;
+            _lastBuildError = null;
+            UpdateSourceUi();
+            UpdateOptionAvailability();
+            ContourPreviewControl.SetData(_shape, _config);
+            ApplyResultToUi(built, fitView: true);
+            UpdateAiContextCard();
+            if (markDirty) MarkDirty();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowBanner("No se pudo cargar la geometría SVG del proyecto: " + ex.Message, true);
+            return false;
+        }
+    }
+
     private void ClearSource_Click(object sender, RoutedEventArgs e)
     {
         _loadVersion++;
+        _buildVersion++;
         _buildTimer.Stop();
         _aiGeomCts?.Cancel();
+        SetBusy(false);
         _aiSvgSourcePath = "";
         _aiSvgText = "";
         _aiSvgSummary = "";
+        _aiSvgDetailRetryDone = false;
         _shape = null;
         _result = null;
         _sourceKind = SourceKind.None;
@@ -769,7 +1003,11 @@ public partial class MainWindow : Window
     // ================================================================== export / project
     private string DefaultExportBaseName()
     {
-        string baseName = string.IsNullOrEmpty(_sourcePath) ? "cortador" : Path.GetFileNameWithoutExtension(_sourcePath);
+        string baseName = _sourceKind == SourceKind.Prompt
+            ? "cortador_prompt"
+            : string.IsNullOrEmpty(_sourcePath)
+                ? "cortador"
+                : Path.GetFileNameWithoutExtension(_sourcePath);
         foreach (char c in Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '_');
         return baseName + "_cortador";
     }
@@ -792,7 +1030,7 @@ public partial class MainWindow : Window
     {
         if (_result is null || _result.Mesh.Triangles.Count == 0)
         {
-            ShowBanner("Todavía no hay ninguna malla para exportar. Importa una imagen o un modelo 3D primero.", true);
+            ShowBanner("Todavía no hay ninguna malla para exportar. Importa una fuente o crea el cortador con un prompt.", true);
             return;
         }
         if (_lastBuildError != null)
@@ -858,7 +1096,11 @@ public partial class MainWindow : Window
                 Filter = "Proyecto Cortador3D (*.cortador3d)|*.cortador3d",
                 DefaultExt = ProjectStore.Extension,
                 AddExtension = true,
-                FileName = (string.IsNullOrEmpty(_projectPath) ? (string.IsNullOrEmpty(_sourcePath) ? "mi_cortador" : Path.GetFileNameWithoutExtension(_sourcePath)) : Path.GetFileNameWithoutExtension(_projectPath)) + ProjectStore.Extension,
+                FileName = (string.IsNullOrEmpty(_projectPath)
+                    ? (_sourceKind == SourceKind.Prompt
+                        ? "cortador_prompt"
+                        : string.IsNullOrEmpty(_sourcePath) ? "mi_cortador" : Path.GetFileNameWithoutExtension(_sourcePath))
+                    : Path.GetFileNameWithoutExtension(_projectPath)) + ProjectStore.Extension,
                 InitialDirectory = AppPaths.DataDir,
                 OverwritePrompt = true
             };
@@ -869,9 +1111,11 @@ public partial class MainWindow : Window
         {
             var project = new ProjectFile
             {
-                SourceType = _sourceKind switch { SourceKind.Image => "image", SourceKind.Model3D => "model", _ => "none" },
+                SourceType = _sourceKind switch { SourceKind.Image => "image", SourceKind.Model3D => "model", SourceKind.Prompt => "prompt", _ => "none" },
                 SourcePath = _sourcePath,
-                Config = _config.Clone()
+                Config = _config.Clone(),
+                GeometrySvg = _aiSvgText,
+                GeometrySummary = _aiSvgSummary
             };
             ProjectStore.Save(path, project);
             _projectPath = path;
@@ -908,6 +1152,9 @@ public partial class MainWindow : Window
             var project = ProjectStore.Load(path);
             _loadingProject = true;
             _loadVersion++;
+            _buildVersion++;
+            _aiGeomCts?.Cancel();
+            SetBusy(false);
             _buildTimer.Stop();
             _config.CopyFrom(project.Config);
             SyncCombosFromConfig();
@@ -920,6 +1167,10 @@ public partial class MainWindow : Window
             _shape = null;
             _sourceKind = SourceKind.None;
             _sourcePath = "";
+            _aiSvgSourcePath = "";
+            _aiSvgText = "";
+            _aiSvgSummary = "";
+            _aiSvgDetailRetryDone = false;
             ForgetBanner();
             UpdateOptionAvailability();
             UpdateSourceUi();
@@ -927,15 +1178,35 @@ public partial class MainWindow : Window
             Viewport3DControl.SetMesh(null, true);
             ContourPreviewControl.SetData(null, _config);
             UpdateAiContextCard();
-            if (!string.IsNullOrEmpty(project.SourcePath))
+            if (string.Equals(project.SourceType, "prompt", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(project.GeometrySvg))
+            {
+                await ApplyStoredGeometryAsync(project.GeometrySvg, project.GeometrySummary, SourceKind.Prompt, "", markDirty: false);
+            }
+            else if (!string.IsNullOrEmpty(project.SourcePath))
             {
                 if (File.Exists(project.SourcePath))
                 {
+                    if (!string.IsNullOrWhiteSpace(project.GeometrySvg))
+                    {
+                        _aiSvgSourcePath = project.SourcePath;
+                        _aiSvgText = project.GeometrySvg;
+                        _aiSvgSummary = project.GeometrySummary;
+                        _aiSvgDetailRetryDone = true;
+                    }
                     await LoadSourceAsync(project.SourcePath, markDirty: false);
                 }
                 else
                 {
-                    ShowBanner($"El proyecto se cargó, pero no se encontró la fuente original: {project.SourcePath}. Vuelve a importar el archivo; tus parámetros se conservan.", true);
+                    if (!string.IsNullOrWhiteSpace(project.GeometrySvg))
+                    {
+                        await ApplyStoredGeometryAsync(project.GeometrySvg, project.GeometrySummary, SourceKind.Prompt, "", markDirty: false);
+                        ShowBanner($"No se encontró la fuente original ({project.SourcePath}), pero se recuperó la geometría SVG guardada. Puedes seguir editándola con prompts.", false);
+                    }
+                    else
+                    {
+                        ShowBanner($"El proyecto se cargó, pero no se encontró la fuente original: {project.SourcePath}. Vuelve a importar el archivo; tus parámetros se conservan.", true);
+                    }
                 }
             }
             _dirty = false;
@@ -959,7 +1230,10 @@ public partial class MainWindow : Window
         }
         _loadingProject = true;
         _loadVersion++;
+        _buildVersion++;
         _buildTimer.Stop();
+        _aiGeomCts?.Cancel();
+        SetBusy(false);
         _config.CopyFrom(new CutterConfig());
         SyncCombosFromConfig();
         _loadingProject = false;
@@ -968,6 +1242,7 @@ public partial class MainWindow : Window
         DirtyDot.Visibility = Visibility.Collapsed;
         _dirty = false;
         _sourceKind = SourceKind.None; _sourcePath = ""; _shape = null; _result = null; _lastBuildError = null;
+        _aiSvgSourcePath = ""; _aiSvgText = ""; _aiSvgSummary = ""; _aiSvgDetailRetryDone = false;
         ForgetBanner();
         UpdateSourceUi();
         UpdateOptionAvailability();
@@ -1199,7 +1474,10 @@ public partial class MainWindow : Window
         }
         else
         {
-            sb.AppendLine($"Fuente: {(_sourceKind == SourceKind.Image ? "imagen" : "modelo 3D")} «{Path.GetFileName(_sourcePath)}».");
+            if (_sourceKind == SourceKind.Prompt)
+                sb.AppendLine("Fuente: diseño generado o modificado mediante prompt, sin archivo de referencia.");
+            else
+                sb.AppendLine($"Fuente: {(_sourceKind == SourceKind.Image ? "imagen" : "modelo 3D")} «{Path.GetFileName(_sourcePath)}».");
             sb.AppendLine($"Figura: {_shape.WidthMm:0.0} × {_shape.HeightMm:0.0} mm; contornos exteriores: {_shape.Loops.Count(l => !l.IsHole)}; huecos: {_shape.Loops.Count(l => l.IsHole)}; trazos de detalle extraídos: {_shape.DetailLines.Count}.");
         }
         try

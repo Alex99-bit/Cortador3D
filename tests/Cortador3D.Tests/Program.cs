@@ -607,6 +607,24 @@ internal static class Program
         Assert(preserved.Loops.Count == 2 && preserved.Loops.Count(l => l.IsHole) == 1, "SVG IA: los huecos del SVG deben conservarse");
         AssertValid(CutterBuilder.Build(preserved, cfgLegacy), "SVG IA con FillHoles heredado");
 
+        var edgeStampShape = ShapeFromLoops(Circle(40, 128));
+        edgeStampShape.DetailLines.Add(new List<V2> { new(-5, 35), new(5, 35) });
+        var closeMarginCfg = new CutterConfig
+        {
+            StampEnabled = true, CutHeightMm = 20, DetailMode = DetailMode.DarkLines,
+            DetailWidthMm = 1.2, DetailMarginMm = 0.2
+        };
+        var closeMarginStamp = CutterBuilder.Build(edgeStampShape, closeMarginCfg);
+        Assert(closeMarginStamp.Mesh.Triangles.Any(t => t.Region == RegionKind.Detail),
+            "el relieve dentro del margen debe imprimirse");
+        var wideMarginCfg = closeMarginCfg.Clone();
+        wideMarginCfg.DetailMarginMm = 6;
+        var wideMarginStamp = CutterBuilder.Build(edgeStampShape, wideMarginCfg);
+        Assert(!wideMarginStamp.Mesh.Triangles.Any(t => t.Region == RegionKind.Detail),
+            "el margen del sello debe recortar relieves demasiado próximos a la pared");
+        Assert(wideMarginStamp.Diagnostics.Any(d => d.Contains("margen")),
+            "falta un diagnóstico cuando el margen elimina todos los relieves");
+
         const string invalidDetailSvg = """
             <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
               <g id="silhouette"><circle cx="50" cy="50" r="40"/></g>
@@ -816,11 +834,18 @@ internal static class Program
     private static void TestProjectRoundtrip()
     {
         var cfg = new CutterConfig { TargetWidthMm = 93.5, CutHeightMm = 21, EdgeStyle = EdgeStyle.OuterBevel, StampEnabled = true, StampExportUpsideDown = false, DetailMode = DetailMode.EdgesSobel, HandleType = HandleType.Bridge, HandleAngleDeg = 35, BackgroundMode = BackgroundMode.Alpha };
-        var project = new ProjectFile { SourceType = "image", SourcePath = @"C:\ruta\galleta.png", Config = cfg };
+        const string projectSvg = "<svg><g id=\"silhouette\"><circle cx=\"50\" cy=\"50\" r=\"40\"/></g></svg>";
+        var project = new ProjectFile
+        {
+            SourceType = "image", SourcePath = @"C:\ruta\galleta.png", Config = cfg,
+            GeometrySvg = projectSvg, GeometrySummary = "Geometría de prueba"
+        };
         string path = Path.Combine(OutDir, "proyecto.cortador3d");
         ProjectStore.Save(path, project);
         var loaded = ProjectStore.Load(path);
         Assert(loaded.SourceType == "image" && loaded.SourcePath == project.SourcePath, "metadatos del proyecto");
+        Assert(loaded.GeometrySvg == projectSvg && loaded.GeometrySummary == project.GeometrySummary,
+            "el SVG editable debe conservarse en el proyecto");
         Assert(loaded.Config.TargetWidthMm == 93.5 && loaded.Config.EdgeStyle == EdgeStyle.OuterBevel && loaded.Config.DetailMode == DetailMode.EdgesSobel && loaded.Config.HandleType == HandleType.Bridge && loaded.Config.HandleAngleDeg == 35 && loaded.Config.BackgroundMode == BackgroundMode.Alpha && !loaded.Config.StampExportUpsideDown, "configuración del proyecto no coincide");
     }
 

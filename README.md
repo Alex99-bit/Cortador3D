@@ -17,6 +17,7 @@ La **geometría 2D la diseña la IA conectada** (OpenCode local con visión): el
   - Modelos 3D: STL (binario/ASCII), OBJ y GLB (glTF 2.0).
 - **Geometría diseñada por IA (SVG)**
   - La IA conectada (OpenCode local con visión) analiza la imagen o modelo y responde con un SVG: grupo `silhouette` (silueta y huecos) y grupo `detail` (líneas para el relieve del sello).
+  - En **Diseño con prompt** puedes crear un cortador desde una descripción de texto, o modificar la geometría actual por iteraciones; también puedes combinar el prompt con una imagen/modelo de referencia.
   - La app interpreta el SVG (paths, polígonos, círculos, elipses, rectángulos y transformaciones simples) y lo convierte en contornos en milímetros.
   - **Control del detalle del contorno**: suavizado con preservación de esquinas, simplificación adaptativa por curvatura y presupuesto manual de vértices.
   - Ajuste exacto a milímetros y redondeo automático de zonas cóncavas estrechas para que quepan la pared y el reborde.
@@ -26,6 +27,7 @@ La **geometría 2D la diseña la IA conectada** (OpenCode local con visión): el
   - Reborde opcional superior o inferior, siempre hacia fuera.
 - **Sello en relieve**
   - Placa y relieves generados con operaciones booleanas (Clipper2).
+  - Los prompts de sello priorizan trazos reconocibles, separados y con grosor imprimible; si faltan detalles, la app solicita una revisión del SVG antes de construir la malla.
   - Exportación «boca abajo» lista para imprimir sin soportes cuando no hay asa.
 - **Asa puente opcional** con altura, diámetro y ángulo configurables.
 - **Visor 3D interactivo y plano 2D acotado**, con previsualización viva del perfil.
@@ -68,10 +70,10 @@ dotnet run --project src\Cortador3D\Cortador3D.csproj
 
 ### Uso básico
 
-1. Arrastra una imagen o un modelo 3D a la ventana, o usa los botones **Imagen / Modelo 3D**.
-2. Ajusta la forma, el perfil, el sello y el asa en las pestañas del panel izquierdo.
-3. Revisa el resultado en **Vista 3D** o **Contorno 2D**; usa **Ver relieve** para inspeccionar el sello desde abajo.
-4. Exporta en **STL**, **3MF** u **OBJ** y guarda el proyecto si quieres seguir editándolo después.
+1. Arrastra una imagen/modelo 3D o describe la forma en **Diseño con prompt** para crear un cortador desde cero.
+2. Escribe cambios en el mismo cuadro para editar el SVG actual (por ejemplo, «simplifica el contorno y añade ojos y una sonrisa al sello»).
+3. Ajusta la forma, el perfil, el sello y el asa; revisa el resultado en **Vista 3D** o **Contorno 2D**.
+4. Exporta en **STL**, **3MF** u **OBJ** y guarda el proyecto; la geometría SVG queda incluida para continuar editándola después.
 
 ### Atajos de teclado
 
@@ -124,13 +126,13 @@ Comandos:
 
 Opciones principales de `generate` / `inspect`:
 
-- `-i, --input <archivo>`: imagen (PNG/JPG/BMP/GIF/TIFF) o modelo (STL/OBJ/GLB); también se acepta como argumento posicional.
+- `-i, --input <archivo>`: imagen (PNG/JPG/BMP/GIF/TIFF) o modelo (STL/OBJ/GLB); también se acepta como argumento posicional. En `generate` es opcional si se proporciona `--ai` o `--svg`.
 - `-o, --output <archivo>` y `-f, --format <stl|3mf|obj>`.
 - `-c, --config <archivo>`: proyecto `.cortador3d` o JSON plano con parámetros de `CutterConfig`.
 - `-p, --preset <tag>`: plantilla rápida.
 - `-s, --set Parametro=valor`: sobrescribe cualquier parámetro (repetible; se aplica antes de pedir el SVG a la IA).
-- `--ai "<instrucción>"`: instrucción adicional para la IA que diseña la geometría.
-- `--svg <archivo>`: usa un SVG ya generado en vez de llamar a la IA (conversión local del SVG).
+- `--ai "<instrucción>"`: crea desde texto si no hay fuente; con imagen/modelo la usa como referencia; combinado con `--svg` modifica ese SVG.
+- `--svg <archivo>`: convierte localmente un SVG existente; combinado con `--ai` lo usa como geometría base para editar.
 - `--svg-out <archivo>`: guarda el SVG que ha generado la IA.
 - `--project-out <archivo>`: guarda el proyecto `.cortador3d` con la configuración usada.
 - `--json`: salida JSON estructurada (recomendada para agentes); los errores también salen como JSON con `ok: false`.
@@ -154,6 +156,12 @@ Ejemplos:
 # Instrucción adicional para la IA que diseña la geometría
 & $cli generate -i samples\estrella.png --ai "Simplifica la silueta y marca solo ojos y boca" -o out\estrella_ai.stl --json
 
+# Crear desde una descripción de texto, sin imagen
+& $cli generate --ai "Un gato sentado, con orejas puntiagudas y ojos sencillos para estampar" --preset stamp -o out\gato.stl --svg-out out\gato.svg --json
+
+# Modificar un SVG previo con otro prompt (la IA conserva el resto del diseño)
+& $cli generate --svg out\gato.svg --ai "Haz la cola más corta y añade bigotes al sello" -o out\gato_v2.stl --svg-out out\gato_v2.svg --json
+
 # Reutilizar un SVG ya generado por la IA (sin volver a llamar a OpenCode)
 & $cli generate -i samples\estrella.png --svg out\estrella.svg -o out\estrella.stl --json
 
@@ -165,7 +173,7 @@ Ejemplos:
 
 ## Asistente y generación con IA
 
-- **Generación de geometría (OpenCode local)**: al cargar una imagen o modelo, la app ejecuta el agente local de OpenCode (`opencode-cli run` con el modelo seleccionado), le adjunta la fuente y le pide un SVG con la silueta y los detalles claramente visibles. El modelo debe admitir imágenes. Por defecto se usa el modelo recomendado (`opencode-go/gpt-5.6-luna#low`); en **Ajustes IA** puedes elegir cualquier otro del catálogo de OpenCode y ver sus variantes. La app interpreta y valida ese SVG antes de construir el cortador. Si la fuente o la configuración cambian, se reutiliza el SVG cacheado; «Regenerar geometría con IA» pide uno nuevo.
+- **Generación y edición de geometría (OpenCode local)**: puede crear un SVG desde texto, analizar una fuente adjunta o modificar el SVG actual con prompts posteriores. Para editar, la geometría actual se envía como base y se pide conservar todo lo que no se solicite cambiar. El modelo debe admitir imágenes cuando haya una fuente visual. Por defecto se usa el modelo recomendado (`opencode-go/gpt-5.6-luna#low`); en **Ajustes IA** puedes elegir cualquier otro del catálogo.
 - **Chat de parámetros**: el panel lateral usa la conexión OpenCode local (o una API compatible con OpenAI configurada en Ajustes IA) para recomendar ajustes de impresión y proponer parches JSON sobre `CutterConfig`.
 - La generación de geometría con IA requiere el proveedor **OpenCode local**; el proveedor OpenAI-compatible de solo texto se mantiene para el chat de parámetros. El prompt evita completar rasgos ambiguos; el conversor descarta contornos autointersectados y trazos de detalle fuera de la silueta o sobre huecos.
 

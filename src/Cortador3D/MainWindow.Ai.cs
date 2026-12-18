@@ -34,7 +34,7 @@ public partial class MainWindow
     }
 
     private const string WelcomeMessage =
-        "¡Hola! 👋 Soy tu asistente de Cortador3D Studio. La geometría del cortador se diseña con IA (OpenCode local con herramientas) y la app la convierte en malla; aquí también puedo recomendarte ajustes de impresión o aplicar cambios de parámetros (por ejemplo, «añade un asa» o «activa el sello»). ¿Qué quieres hacer?";
+        "¡Hola! 👋 Soy tu asistente de Cortador3D Studio. Para crear o editar la forma usa la tarjeta «Diseño con prompt» del panel izquierdo; aquí puedo recomendarte ajustes de impresión o aplicar cambios de parámetros (por ejemplo, «añade un asa» o «activa el sello»). ¿Qué quieres hacer?";
 
     private void InitializeAi()
     {
@@ -135,7 +135,11 @@ public partial class MainWindow
             return;
         }
         var sb = new StringBuilder();
-        sb.Append(_sourceKind == SourceKind.Image ? "Imagen" : "Modelo 3D").Append(" · ").Append(System.IO.Path.GetFileName(_sourcePath));
+        if (_sourceKind == SourceKind.Prompt)
+            sb.Append("Diseño creado con prompt");
+        else
+            sb.Append(_sourceKind == SourceKind.Image ? "Imagen" : "Modelo 3D")
+                .Append(" · ").Append(System.IO.Path.GetFileName(_sourcePath));
         if (_result != null)
         {
             var s = _result.Stats;
