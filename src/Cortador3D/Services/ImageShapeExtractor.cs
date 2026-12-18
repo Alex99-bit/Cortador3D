@@ -14,7 +14,7 @@ public sealed class BitmapData
     public int Height { get; init; }
 }
 
-public static class ImageShapeExtractor
+public static partial class ImageShapeExtractor
 {
     private const int MaxWorkingSize = 1500;
 
@@ -217,7 +217,7 @@ public static class ImageShapeExtractor
         return (r / count, g / count, b / count);
     }
 
-    public static ShapeData VectorizeMask(bool[] mask, double[] lum, byte[] alpha, int w, int h, CutterConfig cfg,
+    public static ShapeData VectorizeMask(bool[] mask, double[]? lum, byte[]? alpha, int w, int h, CutterConfig cfg,
         string sourceDescription, string maskDesc)
     {
         var diagnostics = new List<string>();
@@ -229,13 +229,8 @@ public static class ImageShapeExtractor
         if (rawLoops.Count == 0) throw new ShapeExtractionException("No se pudo extraer el contorno de la figura.");
 
         // Bounding box in pixel coordinates.
-        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
-        foreach (var loop in rawLoops)
-            foreach (var p in loop)
-            {
-                if (p.X < minX) minX = p.X; if (p.X > maxX) maxX = p.X;
-                if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y;
-            }
+        var rawBounds = PolygonOps.Bounds(rawLoops.SelectMany(l => l));
+        double minX = rawBounds.Min.X, minY = rawBounds.Min.Y, maxX = rawBounds.Max.X, maxY = rawBounds.Max.Y;
         double bw = maxX - minX, bh = maxY - minY;
         if (bw < 4 || bh < 4) throw new ShapeExtractionException("La figura detectada es demasiado pequeña. Ajusta el umbral o el modo de fondo.");
         double targetW = Math.Clamp(cfg.TargetWidthMm, 15, 300);
@@ -257,57 +252,9 @@ public static class ImageShapeExtractor
         }
         if (loops.Count == 0) throw new ShapeExtractionException("No se pudo extraer ningún contorno válido.");
 
-        // Containment parity. Testing a vertex against other disjoint loops is safe.
-        for (int i = 0; i < loops.Count; i++)
-        {
-            int depth = 0;
-            for (int j = 0; j < loops.Count; j++)
-            {
-                if (i == j) continue;
-                if (PolygonOps.PointInPolygon(loops[i].Points[0], loops[j].Points)) depth++;
-            }
-            loops[i].IsHole = depth % 2 == 1;
-        }
-        // Parent of each hole = smallest-area outer loop containing it.
-        for (int i = 0; i < loops.Count; i++)
-        {
-            if (!loops[i].IsHole) { loops[i].ParentOuter = -1; continue; }
-            int best = -1; double bestArea = double.MaxValue;
-            for (int j = 0; j < loops.Count; j++)
-            {
-                if (i == j || loops[j].IsHole) continue;
-                double a = Math.Abs(loops[j].Area);
-                if (a < bestArea && PolygonOps.PointInPolygon(loops[i].Points[0], loops[j].Points))
-                { best = j; bestArea = a; }
-            }
-            loops[i].ParentOuter = best;
-        }
-
-        // Filter tiny islands and optionally keep only the main figure.
-        double minArea = Math.Max(0, cfg.MinIslandAreaMm2);
-        int dropped = 0;
-        for (int i = 0; i < loops.Count; i++)
-        {
-            if (Math.Abs(loops[i].Area) < minArea) { loops[i].Points.Clear(); dropped++; }
-        }
-        loops.RemoveAll(l => l.Points.Count == 0);
-        // Recompute containment after removal (holes that lost their parent are dropped below).
-        RecomputeParents(loops);
-
-        if (cfg.KeepLargestOnly)
-        {
-            var largest = loops.Where(l => !l.IsHole).OrderByDescending(l => Math.Abs(l.Area)).FirstOrDefault();
-            var kept = new List<Loop2>();
-            if (largest != null)
-            {
-                kept.Add(largest);
-                foreach (var l in loops) if (l.IsHole && l.ParentOuter == loops.IndexOf(largest)) kept.Add(l);
-            }
-            loops = kept;
-            RecomputeParents(loops);
-        }
-        // Drop holes without a valid parent.
-        loops.RemoveAll(l => l.IsHole && l.ParentOuter < 0);
+        PolygonOps.ClassifyContainment(loops);
+        PolygonOps.RecomputeParents(loops);
+        loops = PolygonOps.FilterLoops(loops, cfg.MinIslandAreaMm2, cfg.KeepLargestOnly, out int dropped);
         if (dropped > 0) diagnostics.Add($"{dropped} contorno(s) pequeño(s) descartado(s) por área mínima.");
         if (loops.Count == 0 || !loops.Any(l => !l.IsHole))
             throw new ShapeExtractionException("La figura es demasiado pequeña o fina para el tamaño indicado. Aumenta el tamaño, baja el área mínima o reduce el suavizado.");
@@ -335,13 +282,8 @@ public static class ImageShapeExtractor
 
 
         // Final exact re-fit to target width, centred on the origin.
-        double fMinX = double.MaxValue, fMinY = double.MaxValue, fMaxX = double.MinValue, fMaxY = double.MinValue;
-        foreach (var l in loops)
-            foreach (var p in l.Points)
-            {
-                if (p.X < fMinX) fMinX = p.X; if (p.X > fMaxX) fMaxX = p.X;
-                if (p.Y < fMinY) fMinY = p.Y; if (p.Y > fMaxY) fMaxY = p.Y;
-            }
+        var fitBounds = PolygonOps.LoopBounds(loops);
+        double fMinX = fitBounds.Min.X, fMinY = fitBounds.Min.Y, fMaxX = fitBounds.Max.X, fMaxY = fitBounds.Max.Y;
         double fw = fMaxX - fMinX;
         if (fw < 1e-6) throw new ShapeExtractionException("El contorno obtenido es degenerado.");
         double fit = targetW / fw;
@@ -353,7 +295,7 @@ public static class ImageShapeExtractor
             if (l.Area < 0) l.Points.Reverse();
             l.Recalculate();
         }
-        RecomputeParents(loops);
+        PolygonOps.RecomputeParents(loops);
 
         V2 ToFinal(V2 px)
         {
@@ -362,105 +304,17 @@ public static class ImageShapeExtractor
         }
 
         // Detail centre lines from the original pixels (inside the eroded silhouette only).
-        var detailLines = new List<List<V2>>();
-        if (cfg.StampEnabled && cfg.DetailMode != DetailMode.None && lum != null && alpha != null)
-        {
-            try
-            {
-                var interior = MaskOps.FillHoles(mask, w, h);
-                double marginMm = Math.Max(0, cfg.WallThicknessMm * 0.5 + cfg.DetailMarginMm);
-                int marginPx = (int)Math.Round(marginMm / (s0 * fit));
-                int cap = (int)(Math.Min(w, h) * 0.35);
-                marginPx = Math.Clamp(marginPx, 1, Math.Max(1, cap));
-                var eroded = MaskOps.Erode(interior, w, h, marginPx);
-                int n = w * h;
-                int interiorCount = 0;
-                for (int i = 0; i < n; i++) if (eroded[i]) interiorCount++;
-
-                DetailMode mode = cfg.DetailMode;
-                if (mode == DetailMode.Auto) mode = ChooseAutoDetailMode(lum, alpha, eroded, interiorCount, n, cfg.DetailThreshold);
-                var dMask = new bool[n];
-                double dt = Math.Clamp(cfg.DetailThreshold, 0, 255);
-                if (mode == DetailMode.DarkLines)
-                {
-                    int dti = (int)Math.Round(dt);
-                    for (int i = 0; i < n; i++)
-                        dMask[i] = eroded[i] && alpha[i] >= 32 && lum[i] <= dti;
-                }
-                else if (mode == DetailMode.EdgesSobel)
-                {
-                    var mag = MaskOps.SobelMagnitude(lum, w, h);
-                    double edgeThreshold = cfg.DetailMode == DetailMode.Auto ? Math.Clamp(dt, 35, 255) : dt;
-                    // In automatic mode, relax the threshold a little for artwork with very soft interior edges.
-                    if (cfg.DetailMode == DetailMode.Auto && interiorCount > 0)
-                    {
-                        int minPixels = Math.Max(10, (int)(interiorCount * 0.002));
-                        for (int attempt = 0; attempt < 4; attempt++)
-                        {
-                            int c = 0;
-                            for (int i = 0; i < n; i++) if (eroded[i] && mag[i] >= edgeThreshold) { c++; if (c >= minPixels) break; }
-                            if (c >= minPixels || edgeThreshold <= 25) break;
-                            edgeThreshold *= 0.72;
-                        }
-                    }
-                    for (int i = 0; i < n; i++)
-                        dMask[i] = eroded[i] && mag[i] >= edgeThreshold;
-                }
-                int count = 0;
-                for (int i = 0; i < n; i++) if (dMask[i]) count++;
-                if (count > 0)
-                {
-                    MaskOps.RemoveSmallComponents(dMask, w, h, Math.Max(3, (int)(w * h * 0.000012)));
-                    bool anyLeft = false;
-                    for (int i = 0; i < n; i++) if (dMask[i]) { anyLeft = true; break; }
-                    if (anyLeft)
-                    {
-                        var sk = MaskOps.Skeletonize(dMask, w, h);
-                        var rawPaths = MaskOps.TraceSkeleton(sk, w, h, 4);
-                        double detailEps = Math.Clamp(cfg.DetailSimplifyMm, 0.03, 0.8);
-                        foreach (var raw in rawPaths)
-                        {
-                            var mm = new List<V2>(raw.Count);
-                            foreach (var p in raw) mm.Add(ToFinal(p));
-                            mm = PolygonOps.ChaikinOpen(mm, 1);
-                            mm = PolygonOps.SimplifyOpen(mm, detailEps);
-                            if (mm.Count >= 2 && PolygonOps.Perimeter(mm) >= 1.2)
-                                detailLines.Add(mm);
-                        }
-                    }
-                    if (detailLines.Count == 0)
-                        diagnostics.Add("No se encontraron líneas interiores utilizables para el relieve. Prueba a bajar el «Umbral de detalle».");
-                }
-                else
-                {
-                    diagnostics.Add(cfg.DetailMode == DetailMode.Auto
-                        ? "No se encontraron líneas interiores para el relieve. Prueba a bajar el «Umbral de detalle» o elige «Bordes (Sobel)»."
-                        : cfg.DetailMode == DetailMode.DarkLines
-                            ? "No hay líneas oscuras dentro de la figura. Prueba a subir el «Umbral de detalle» o usa «Automático» / «Bordes»."
-                            : "No se detectaron bordes interiores con ese umbral. Prueba a bajar el «Umbral de detalle».");
-                }
-            }
-            catch
-            {
-                diagnostics.Add("No se pudieron extraer los detalles del sello; se generará solo la placa base.");
-            }
-        }
+        var detailLines = ExtractDetailLines(mask, lum, alpha, w, h, cfg, diagnostics, s0, fit, ToFinal);
 
         // Final bounds from loops.
-        double oMinX = double.MaxValue, oMinY = double.MaxValue, oMaxX = double.MinValue, oMaxY = double.MinValue;
-        foreach (var l in loops)
-            foreach (var p in l.Points)
-            {
-                if (p.X < oMinX) oMinX = p.X; if (p.X > oMaxX) oMaxX = p.X;
-                if (p.Y < oMinY) oMinY = p.Y; if (p.Y > oMaxY) oMaxY = p.Y;
-            }
+        var bounds = PolygonOps.LoopBounds(loops);
 
         return new ShapeData
         {
             Loops = loops,
             DetailLines = detailLines,
-            WidthMm = oMaxX - oMinX,
-            HeightMm = oMaxY - oMinY,
+            WidthMm = bounds.Max.X - bounds.Min.X,
+            HeightMm = bounds.Max.Y - bounds.Min.Y,
             SourceDescription = string.IsNullOrEmpty(sourceDescription) ? maskDesc : sourceDescription,
             Diagnostics = diagnostics
         };
@@ -481,22 +335,5 @@ public static class ImageShapeExtractor
         double ratio = darkCount / (double)interiorCount;
         if (darkCount >= 8 && ratio >= 0.0012 && ratio <= 0.42) return DetailMode.DarkLines;
         return DetailMode.EdgesSobel;
-    }
-
-    private static void RecomputeParents(List<Loop2> loops)
-    {
-        for (int i = 0; i < loops.Count; i++)
-        {
-            if (!loops[i].IsHole) { loops[i].ParentOuter = -1; continue; }
-            int best = -1; double bestArea = double.MaxValue;
-            for (int j = 0; j < loops.Count; j++)
-            {
-                if (i == j || loops[j].IsHole) continue;
-                double a = Math.Abs(loops[j].Area);
-                if (a < bestArea && PolygonOps.PointInPolygon(loops[i].Points[0], loops[j].Points))
-                { best = j; bestArea = a; }
-            }
-            loops[i].ParentOuter = best;
-        }
     }
 }

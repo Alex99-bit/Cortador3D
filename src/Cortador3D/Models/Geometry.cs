@@ -76,22 +76,7 @@ public sealed class Loop2
         }
     }
 
-    public bool ContainsPoint(V2 p)
-    {
-        bool inside = false;
-        int n = Points.Count;
-        for (int i = 0, j = n - 1; i < n; j = i++)
-        {
-            var pi = Points[i];
-            var pj = Points[j];
-            if (((pi.Y > p.Y) != (pj.Y > p.Y)) &&
-                (p.X < (pj.X - pi.X) * (p.Y - pi.Y) / (pj.Y - pi.Y) + pi.X))
-            {
-                inside = !inside;
-            }
-        }
-        return inside;
-    }
+    public bool ContainsPoint(V2 p) => PolygonOps.PointInPolygon(p, Points);
 
     public Loop2 Clone() => new()
     {

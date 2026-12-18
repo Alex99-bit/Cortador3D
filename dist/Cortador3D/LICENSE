@@ -1,0 +1,89 @@
+CORTADOR3D PERSONAL USE LICENSE 1.0
+==================================
+
+Copyright (c) 2026 Cortador3D
+
+Este proyecto (incluido su código fuente, documentación, recursos, muestras y
+binarios publicados; en adelante, el "Software") se distribuye bajo los
+siguientes términos. Al usar, copiar, modificar o distribuir el Software
+aceptas y quedas vinculado por esta licencia. Si no estás de acuerdo, no
+utilices el Software.
+
+1. CONCESIÓN DE DERECHOS (USO PERSONAL)
+
+   Se concede permiso, de forma gratuita y no exclusiva, a cualquier persona
+   para:
+
+   a) usar el Software con fines estrictamente personales, de aprendizaje,
+      experimentación, ocio y estudio;
+   b) estudiar y modificar el código fuente para esos fines;
+   c) crear y compartir copias, forks y versiones modificadas, siempre que:
+      - se distribuyan únicamente con fines no comerciales y sin ánimo de
+        lucro;
+      - se conserve esta licencia y el aviso de copyright;
+      - se indique claramente cualquier modificación realizada;
+   d) contribuir mejoras al proyecto original (issues, pull requests, parches).
+
+2. RESTRICCIONES
+
+   Queda expresamente prohibido, sin autorización previa y por escrito del
+   titular del copyright:
+
+   a) usar el Software, en todo o en parte, con fines comerciales, incluyendo
+      su venta, alquiler, sublicencia, cesión onerosa o monetización de
+      cualquier forma;
+   b) usar el Software dentro de, para, en nombre de, o en beneficio de
+      cualquier negocio, empresa, sociedad, autónomo o actividad profesional,
+      incluyendo su uso interno, operativo, de producción, de prestación de
+      servicios, de capacitación interna o de generación de ingresos;
+   c) fabricar, vender, revender o distribuir productos o modelos generados
+      con el Software como parte de una actividad comercial o empresarial;
+   d) eliminar, ocultar o alterar los avisos de copyright o de licencia;
+   e) distribuir el Software o sus versiones modificadas bajo una licencia
+      distinta o con condiciones más permisivas que las presentes.
+
+3. PROPIEDAD INTELECTUAL
+
+   El Software es propiedad de su autor. Esta licencia no te transfiere
+   ningún derecho de propiedad intelectual sobre el Software; únicamente te
+   concede los derechos limitados descritos en la sección 1.
+
+4. EXCLUSIÓN DE GARANTÍAS
+
+   EL SOFTWARE SE PROPORCIONA "TAL CUAL", SIN GARANTÍAS DE NINGÚN TIPO,
+   EXPRESAS O IMPLÍCITAS, INCLUYENDO, SIN LIMITACIÓN, GARANTÍAS DE
+   COMERCIABILIDAD, IDONEIDAD PARA UN FIN PARTICULAR Y NO INFRACCIÓN. EL
+   AUTOR NO SERÁ RESPONSABLE DE NINGÚN DAÑO, PÉRDIDA O PERJUICIO DERIVADO DEL
+   USO DEL SOFTWARE, INCLUIDOS DAÑOS DIRECTOS, INDIRECTOS, INCIDENTALES O
+   CONSECUENCIALES, NI DE LOS RESULTADOS DE IMPRESIÓN O DEL USO DE LOS MODELOS
+   GENERADOS.
+
+5. TERMINACIÓN
+
+   Esta licencia y los derechos concedidos se extinguen automáticamente si
+   incumples cualquiera de sus condiciones. Al extinguirse, deberás cesar
+   todo uso del Software y destruir o eliminar cualquier copia en tu poder.
+
+6. ACEPTACIÓN
+
+   El uso del Software implica la aceptación íntegra de esta licencia. Para
+   cualquier uso distinto al permitido aquí (incluido cualquier uso comercial
+   o empresarial), es necesario obtener una autorización escrita del titular
+   del copyright.
+
+Nota: esta licencia no está aprobada por la OSI como licencia de código
+abierto, ya que restringe el uso comercial. Es una licencia "source-available"
+de uso personal y no comercial.
+
+-------------------------------------------------------------------------------
+
+CORTADOR3D PERSONAL USE LICENSE 1.0 (English reference)
+
+Permission is granted, free of charge, to any person to use, study, modify and
+share this software and its source code for personal, educational, hobby and
+experimentation purposes only, provided that this license and copyright notice
+are retained and modifications are clearly indicated. Any commercial use, and
+any use by, for or on behalf of a business or professional activity, is
+strictly prohibited without prior written permission from the copyright
+holder. The software is provided "AS IS", without warranty of any kind. This
+license is not OSI-approved open source because it restricts commercial use.

@@ -67,6 +67,14 @@ public static class ContourTracer
             }
         }
 
+        return LinkLoops(adj, Decode);
+    }
+
+    private static (long, long) EdgePair(long a, long b) => a < b ? (a, b) : (b, a);
+
+    /// <summary>Links undirected edge adjacency lists into closed loops, decoding each node to a 2D point.</summary>
+    private static List<List<V2>> LinkLoops(Dictionary<long, List<long>> adj, Func<long, V2> decode)
+    {
         var visited = new HashSet<(long, long)>();
         var loops = new List<List<V2>>();
         foreach (var start in adj.Keys)
@@ -74,10 +82,9 @@ public static class ContourTracer
             foreach (var first in adj[start])
             {
                 if (visited.Contains(EdgePair(start, first))) continue;
-                var chain = new List<long>();
-                long prev = start, cur = first;
-                visited.Add(EdgePair(prev, cur));
-                chain.Add(prev);
+                var chain = new List<long> { start };
+                long cur = first;
+                visited.Add(EdgePair(start, cur));
                 int guard = 0;
                 while (guard++ < 5_000_000)
                 {
@@ -91,21 +98,19 @@ public static class ContourTracer
                     }
                     if (next == long.MinValue) break;
                     visited.Add(EdgePair(cur, next));
-                    prev = cur; cur = next;
+                    cur = next;
                 }
                 // Closed loops have chain[0] == chain[^1].
                 if (chain.Count >= 4 && chain[0] == chain[^1])
                 {
                     var pts = new List<V2>(chain.Count - 1);
-                    for (int i = 0; i < chain.Count - 1; i++) pts.Add(Decode(chain[i]));
+                    for (int i = 0; i < chain.Count - 1; i++) pts.Add(decode(chain[i]));
                     if (pts.Count >= 3) loops.Add(pts);
                 }
             }
         }
         return loops;
     }
-
-    private static (long, long) EdgePair(long a, long b) => a < b ? (a, b) : (b, a);
 
     // ------------------------------------------------------------------ soft-field sub-pixel tracing
 
@@ -232,41 +237,7 @@ public static class ContourTracer
             }
         }
 
-        var visited = new HashSet<(long, long)>();
-        var loops = new List<List<V2>>();
-        foreach (var start in adj.Keys)
-        {
-            foreach (var first in adj[start])
-            {
-                if (visited.Contains(EdgePair(start, first))) continue;
-                var chain = new List<long>();
-                long prev = start, cur = first;
-                visited.Add(EdgePair(prev, cur));
-                chain.Add(prev);
-                int guard = 0;
-                while (guard++ < 5_000_000)
-                {
-                    chain.Add(cur);
-                    if (cur == start) break;
-                    long next = long.MinValue;
-                    foreach (var nb in adj[cur])
-                    {
-                        if (visited.Contains(EdgePair(cur, nb))) continue;
-                        next = nb; break;
-                    }
-                    if (next == long.MinValue) break;
-                    visited.Add(EdgePair(cur, next));
-                    prev = cur; cur = next;
-                }
-                if (chain.Count >= 4 && chain[0] == chain[^1])
-                {
-                    var pts = new List<V2>(chain.Count - 1);
-                    for (int i = 0; i < chain.Count - 1; i++) pts.Add(EdgePoint(chain[i]));
-                    if (pts.Count >= 3) loops.Add(pts);
-                }
-            }
-        }
-        return loops;
+        return LinkLoops(adj, EdgePoint);
     }
 
     private static V2 Decode(long key)

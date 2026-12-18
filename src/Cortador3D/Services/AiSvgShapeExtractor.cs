@@ -205,13 +205,8 @@ public static class AiSvgShapeExtractor
             throw new ShapeExtractionException("El SVG de la IA no contiene contornos cerrados válidos.");
 
         // Normalize to TargetWidthMm, centered, preserving aspect ratio (all geometry shares the same fit).
-        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
-        foreach (var l in loops)
-            foreach (var p in l.Points)
-            {
-                if (p.X < minX) minX = p.X; if (p.X > maxX) maxX = p.X;
-                if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y;
-            }
+        var bounds = PolygonOps.LoopBounds(loops);
+        double minX = bounds.Min.X, minY = bounds.Min.Y, maxX = bounds.Max.X, maxY = bounds.Max.Y;
         double bw = maxX - minX, bh = maxY - minY;
         if (bw < 1e-6 || bh < 1e-6) throw new ShapeExtractionException("La silueta del SVG es degenerada.");
         double targetW = Math.Clamp(cfg.TargetWidthMm, 15, 300);
@@ -227,39 +222,10 @@ public static class AiSvgShapeExtractor
         }
 
         // Containment parity for holes.
-        for (int i = 0; i < loops.Count; i++)
-        {
-            int depth = 0;
-            for (int j = 0; j < loops.Count; j++)
-            {
-                if (i == j) continue;
-                if (PolygonOps.PointInPolygon(loops[i].Points[0], loops[j].Points)) depth++;
-            }
-            loops[i].IsHole = depth % 2 == 1;
-        }
-        RecomputeParents(loops);
+        PolygonOps.ClassifyContainment(loops);
+        PolygonOps.RecomputeParents(loops);
 
-        double minArea = Math.Max(0, cfg.MinIslandAreaMm2);
-        int dropped = 0;
-        for (int i = 0; i < loops.Count; i++)
-        {
-            if (Math.Abs(loops[i].Area) < minArea) { loops[i].Points.Clear(); dropped++; }
-        }
-        loops.RemoveAll(l => l.Points.Count == 0);
-        RecomputeParents(loops);
-        if (cfg.KeepLargestOnly)
-        {
-            var largest = loops.Where(l => !l.IsHole).OrderByDescending(l => Math.Abs(l.Area)).FirstOrDefault();
-            var kept = new List<Loop2>();
-            if (largest is not null)
-            {
-                kept.Add(largest);
-                foreach (var l in loops) if (l.IsHole && l.ParentOuter == loops.IndexOf(largest)) kept.Add(l);
-            }
-            loops = kept;
-            RecomputeParents(loops);
-        }
-        loops.RemoveAll(l => l.IsHole && l.ParentOuter < 0);
+        loops = PolygonOps.FilterLoops(loops, cfg.MinIslandAreaMm2, cfg.KeepLargestOnly, out int dropped);
         // Holes are explicitly authored by the AI in the SVG; they are never auto-filled.
         if (loops.Count == 0 || !loops.Any(l => !l.IsHole))
             throw new ShapeExtractionException("La geometría SVG de la IA no contiene una silueta exterior utilizable.");
@@ -282,7 +248,7 @@ public static class AiSvgShapeExtractor
             l.Recalculate();
             if (l.Area < 0) { l.Points.Reverse(); l.Recalculate(); }
         }
-        RecomputeParents(loops);
+        PolygonOps.RecomputeParents(loops);
 
         var detailLines = new List<List<V2>>();
         double detailEps = Math.Clamp(cfg.DetailSimplifyMm, 0.03, 0.8);
@@ -318,13 +284,7 @@ public static class AiSvgShapeExtractor
         if (discardedDetails > 0)
             diagnostics.Add($"{discardedDetails} trazo(s) de detalle fuera de la silueta o sobre huecos descartado(s).");
 
-        double oMinX = double.MaxValue, oMinY = double.MaxValue, oMaxX = double.MinValue, oMaxY = double.MinValue;
-        foreach (var l in loops)
-            foreach (var p in l.Points)
-            {
-                if (p.X < oMinX) oMinX = p.X; if (p.X > oMaxX) oMaxX = p.X;
-                if (p.Y < oMinY) oMinY = p.Y; if (p.Y > oMaxY) oMaxY = p.Y;
-            }
+        var finalBounds = PolygonOps.LoopBounds(loops);
 
         int totalVertices = loops.Sum(l => l.Points.Count);
         diagnostics.Add($"Geometría IA (SVG): {loops.Count} bucle(s), {totalVertices} vértice(s), {detailLines.Count} trazo(s) de relieve.");
@@ -339,41 +299,26 @@ public static class AiSvgShapeExtractor
         {
             Loops = loops,
             DetailLines = detailLines,
-            WidthMm = oMaxX - oMinX,
-            HeightMm = oMaxY - oMinY,
+            WidthMm = finalBounds.Max.X - finalBounds.Min.X,
+            HeightMm = finalBounds.Max.Y - finalBounds.Min.Y,
             SourceDescription = string.IsNullOrEmpty(sourceDescription) ? "geometría IA (SVG)" : sourceDescription,
             Diagnostics = diagnostics
         };
     }
 
-    private static void RecomputeParents(List<Loop2> loops)
-    {
-        for (int i = 0; i < loops.Count; i++)
-        {
-            if (!loops[i].IsHole) { loops[i].ParentOuter = -1; continue; }
-            int best = -1; double bestArea = double.MaxValue;
-            for (int j = 0; j < loops.Count; j++)
-            {
-                if (i == j || loops[j].IsHole || loops[j].Points.Count < 3) continue;
-                double a = Math.Abs(loops[j].Area);
-                if (a < bestArea && PolygonOps.PointInPolygon(loops[i].Points[0], loops[j].Points))
-                { best = j; bestArea = a; }
-            }
-            loops[i].ParentOuter = best;
-        }
-    }
+    private static double Num(XAttribute? attr) =>
+        attr is null ? 0 : ParseFirstNumber(attr.Value);
 
-    private static double Num(XAttribute? attr)
+    private static double ParseFirstNumber(string text)
     {
-        if (attr is null) return 0;
-        var m = Regex.Match(attr.Value, @"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?");
+        var m = NumberRegex.Match(text);
         return m.Success && double.TryParse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : 0;
     }
 
     private static List<double> SplitNumbers(string text)
     {
         var list = new List<double>();
-        foreach (Match m in Regex.Matches(text, @"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"))
+        foreach (Match m in NumberRegex.Matches(text))
             if (double.TryParse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) list.Add(v);
         return list;
     }
@@ -396,11 +341,14 @@ public static class AiSvgShapeExtractor
         };
     }
 
+    private static readonly Regex NumberRegex = new(@"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", RegexOptions.Compiled);
+    private static readonly Regex TransformRegex = new(@"(matrix|translate|scale|rotate)\s*\(([^)]*)\)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static Affine ParseTransform(string? text)
     {
         var result = Affine.Identity;
         if (string.IsNullOrWhiteSpace(text)) return result;
-        foreach (Match m in Regex.Matches(text, @"(matrix|translate|scale|rotate)\s*\(([^)]*)\)", RegexOptions.IgnoreCase))
+        foreach (Match m in TransformRegex.Matches(text))
         {
             string fn = m.Groups[1].Value.ToLowerInvariant();
             var a = SplitNumbers(m.Groups[2].Value);

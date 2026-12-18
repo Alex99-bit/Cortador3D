@@ -286,4 +286,93 @@ public static class PolygonOps
         }
         return best;
     }
+
+    /// <summary>Marks loops as holes by containment parity (odd depth = hole).</summary>
+    public static void ClassifyContainment(IReadOnlyList<Loop2> loops)
+    {
+        for (int i = 0; i < loops.Count; i++)
+        {
+            int depth = 0;
+            for (int j = 0; j < loops.Count; j++)
+            {
+                if (i != j && PointInPolygon(loops[i].Points[0], loops[j].Points)) depth++;
+            }
+            loops[i].IsHole = depth % 2 == 1;
+        }
+    }
+
+    /// <summary>Assigns each hole to the smallest-area outer loop that contains it.</summary>
+    public static void RecomputeParents(IReadOnlyList<Loop2> loops)
+    {
+        for (int i = 0; i < loops.Count; i++)
+        {
+            if (!loops[i].IsHole) { loops[i].ParentOuter = -1; continue; }
+            int best = -1;
+            double bestArea = double.MaxValue;
+            for (int j = 0; j < loops.Count; j++)
+            {
+                if (i == j || loops[j].IsHole || loops[j].Points.Count < 3) continue;
+                double area = Math.Abs(loops[j].Area);
+                if (area < bestArea && PointInPolygon(loops[i].Points[0], loops[j].Points))
+                {
+                    best = j;
+                    bestArea = area;
+                }
+            }
+            loops[i].ParentOuter = best;
+        }
+    }
+
+    /// <summary>Drops tiny loops, optional loose islands and orphan holes, keeping parents consistent.</summary>
+    public static List<Loop2> FilterLoops(List<Loop2> loops, double minAreaMm2, bool keepLargestOnly, out int dropped)
+    {
+        double minArea = Math.Max(0, minAreaMm2);
+        dropped = 0;
+        for (int i = 0; i < loops.Count; i++)
+        {
+            if (Math.Abs(loops[i].Area) < minArea)
+            {
+                loops[i].Points.Clear();
+                dropped++;
+            }
+        }
+        loops.RemoveAll(l => l.Points.Count == 0);
+        RecomputeParents(loops);
+
+        if (keepLargestOnly)
+        {
+            var largest = loops.Where(l => !l.IsHole).OrderByDescending(l => Math.Abs(l.Area)).FirstOrDefault();
+            var kept = new List<Loop2>();
+            if (largest != null)
+            {
+                kept.Add(largest);
+                int largestIndex = loops.IndexOf(largest);
+                foreach (var loop in loops)
+                    if (loop.IsHole && loop.ParentOuter == largestIndex) kept.Add(loop);
+            }
+            loops = kept;
+            RecomputeParents(loops);
+        }
+        loops.RemoveAll(l => l.IsHole && l.ParentOuter < 0);
+        return loops;
+    }
+
+    /// <summary>Bounding box of a collection of loops; returns zero bounds when empty.</summary>
+    public static (V2 Min, V2 Max) LoopBounds(IEnumerable<Loop2> loops)
+    {
+        bool any = false;
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var loop in loops)
+        {
+            foreach (var p in loop.Points)
+            {
+                any = true;
+                if (p.X < minX) minX = p.X;
+                if (p.X > maxX) maxX = p.X;
+                if (p.Y < minY) minY = p.Y;
+                if (p.Y > maxY) maxY = p.Y;
+            }
+        }
+        return any ? (new V2(minX, minY), new V2(maxX, maxY)) : (new V2(0, 0), new V2(0, 0));
+    }
 }

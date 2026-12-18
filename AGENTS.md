@@ -67,5 +67,6 @@ cortador3d-cli generate -i ruta\imagen.png --svg salida\geometria.svg -o salida\
 | `ai-models` (`models`) | Lista los modelos de OpenCode disponibles (`--vision-only` filtra los que admiten imágenes). |
 | `options` | Lista parámetros, tipos, valores por defecto, rangos y enums. |
 | `presets` | Lista plantillas (`classic`, `stamp`, `handle`, `mini`, `bare`). |
+| `version` | Muestra la versión (`1.1.0`). |
 
 Ver `README.md` para la documentación completa.

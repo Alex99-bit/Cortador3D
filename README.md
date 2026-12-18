@@ -196,6 +196,8 @@ Para regenerar las muestras incluidas:
 
 ## Publicar una release
 
+Las versiones siguen el formato `vX.Y.Z` en el tag de Git (por ejemplo, `v1.1.0`) y `X.Y.Z` en el nombre de la release (`Cortador3D Studio 1.1.0`), en `<Version>` de los proyectos y en la versión de ensamblado. Los archivos publicados no llevan número de versión.
+
 Al crear y subir un tag con formato `vX.Y.Z` (por ejemplo, `v1.1.0`), GitHub Actions compila la solución y publica estos archivos en GitHub Releases:
 
 - `Cortador3D-Launcher.exe`: launcher auto-instalable para Windows x64.
@@ -218,8 +220,13 @@ dotnet publish src\Cortador3D\Cortador3D.csproj -c Release -r win-x64 --self-con
 ```text
 Cortador3D/
 ├─ src/Cortador3D/
-│  ├─ MainWindow.xaml(.cs)      # UI, estado, carga, exportación y proyectos
-│  ├─ MainWindow.Ai.cs          # Chat IA perezoso y ajustes
+│  ├─ MainWindow.xaml(.cs)      # UI, estado, argumentos y opciones
+│  ├─ MainWindow.Build.cs       # Carga de fuentes, caché SVG y construcción 3D
+│  ├─ MainWindow.Source.cs      # Importación, prompts, ejemplos y plantillas
+│  ├─ MainWindow.Project.cs     # Exportación y proyectos .cortador3d
+│  ├─ MainWindow.Ui.cs          # Visor, banner, toasts y drag & drop
+│  ├─ MainWindow.Ai.cs          # Chat IA perezoso
+│  ├─ MainWindow.AiSettings.cs  # Ajustes IA y selector de modelos
 │  ├─ MainWindow.Dev.cs         # Utilidades de desarrollo (capturas)
 │  ├─ Models/                   # CutterConfig, geometría, malla, plantillas y resultados
 │  ├─ Services/                 # Geometría IA (SVG), malla, exportadores, IA, legacy local

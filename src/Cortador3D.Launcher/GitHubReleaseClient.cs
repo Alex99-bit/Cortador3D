@@ -9,12 +9,13 @@ internal sealed class GitHubReleaseClient
 {
     public const string ReleasesPage = "https://github.com/Alex99-bit/Cortador3D/releases";
     private const string LatestApi = "https://api.github.com/repos/Alex99-bit/Cortador3D/releases/latest";
+    private const long MaxDownloadBytes = 500_000_000;
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Cortador3D-Launcher", "1.0"));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Cortador3D-Launcher", "1.1.0"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }
@@ -48,7 +49,7 @@ internal sealed class GitHubReleaseClient
         using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         long? total = response.Content.Headers.ContentLength;
-        if (total is > 500_000_000)
+        if (total is > MaxDownloadBytes)
             throw new InvalidDataException("El archivo de instalación supera el límite de descarga de 500 MB.");
 
         await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -58,7 +59,7 @@ internal sealed class GitHubReleaseClient
         int read;
         while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
         {
-            if (received + read > 500_000_000)
+            if (received + read > MaxDownloadBytes)
                 throw new InvalidDataException("El archivo de instalación supera el límite de descarga de 500 MB.");
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             received += read;

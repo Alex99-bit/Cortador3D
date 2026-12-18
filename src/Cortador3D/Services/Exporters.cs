@@ -30,6 +30,24 @@ public static class Exporters
         return result;
     }
 
+    /// <summary>Stamp cutters with relief ridges are rotated upside-down on export so the ridges print upwards
+    /// from the plate (support-free). Cutters with a handle keep the normal orientation because the handle
+    /// would end up on the build plate.</summary>
+    public static bool ShouldFlipStampForExport(CutterConfig cfg, MeshData mesh) =>
+        cfg.StampEnabled && cfg.StampExportUpsideDown && cfg.HandleType == HandleType.None &&
+        mesh.Triangles.Any(t => t.Region == RegionKind.Detail);
+
+    /// <summary>Dispatches by format name: "stl", "3mf" (default fallback "obj").</summary>
+    public static void Export(string path, string format, MeshData mesh, string? title = null)
+    {
+        switch (format.Trim().ToLowerInvariant())
+        {
+            case "stl": ExportStl(path, mesh); break;
+            case "3mf": Export3Mf(path, mesh, title ?? Path.GetFileNameWithoutExtension(path)); break;
+            default: ExportObj(path, mesh); break;
+        }
+    }
+
     public static void ExportStl(string path, MeshData mesh)
     {
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
@@ -84,7 +102,7 @@ public static class Exporters
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.Append("<model unit=\"millimeter\" xml:lang=\"es-ES\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">");
         sb.Append("<metadata name=\"Title\">").Append(System.Security.SecurityElement.Escape(title ?? "Cortador de galletas")).Append("</metadata>");
-        sb.Append("<metadata name=\"Application\">Cortador3D Studio 1.0</metadata>");
+        sb.Append("<metadata name=\"Application\">Cortador3D Studio 1.1.0</metadata>");
         sb.Append("<metadata name=\"CreationDate\">").Append(DateTime.UtcNow.ToString("yyyy-MM-dd", Inv)).Append("</metadata>");
         sb.Append("<resources><object id=\"1\" type=\"model\" name=\"Cortador\"><mesh><vertices>");
         foreach (var v in mesh.Vertices)

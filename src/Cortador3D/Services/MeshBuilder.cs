@@ -118,33 +118,6 @@ public static class MeshBuilder
     /// <summary>Extrudes closed polygons with holes between z0 and z1 using ear-cut-free robust tessellation (LibTess).</summary>
     public static void ExtrudePolygons(MeshData target, IReadOnlyList<PolyWithHoles> polys, double z0, double z1, RegionKind region)
     {
-        static V2 Snap(V2 p) => new(Math.Round(p.X, 3), Math.Round(p.Y, 3));
-        // Removes duplicate and collinear vertices so Clipper's triangulator never emits zero-area triangles
-        // (which would leave unmatched edges and break watertightness).
-        static List<V2> CleanContour(IEnumerable<V2> raw)
-        {
-            var pts = PolygonOps.RemoveConsecutiveDuplicates(raw.Select(Snap).ToList(), true, 1e-6);
-            bool changed = true; int guard = 0;
-            while (changed && guard++ < 200 && pts.Count > 3)
-            {
-                changed = false;
-                for (int i = 0; i < pts.Count; i++)
-                {
-                    var prev = pts[(i - 1 + pts.Count) % pts.Count];
-                    var cur = pts[i];
-                    var next = pts[(i + 1) % pts.Count];
-                    double cr = V2.Cross(cur - prev, next - cur);
-                    if (Math.Abs(cr) < 1e-9 && V2.Dot(cur - prev, next - cur) > 0)
-                    {
-                        pts.RemoveAt(i);
-                        changed = true;
-                        break;
-                    }
-                }
-            }
-            return pts;
-        }
-
         foreach (var poly in polys)
         {
             if (poly.Outer.Count < 3) continue;
@@ -163,42 +136,7 @@ public static class MeshBuilder
                 holes.Add(h);
             }
 
-            // Triangulate the cap with holes using Clipper2's robust triangulator.
-            var contours = new PathsD();
-            void AddContourPath(List<V2> c)
-            {
-                var p = new PathD();
-                foreach (var v in c) p.Add(new PointD(v.X, v.Y));
-                contours.Add(p);
-            }
-            AddContourPath(outer);
-            foreach (var h in holes) AddContourPath(h);
-            var capTris = new List<(V2 A, V2 B, V2 C)>();
-            try
-            {
-                var triResult = Clipper.Triangulate(contours, 3, out PathsD triPaths, false);
-                if (triResult == TriangulateResult.success)
-                {
-                    foreach (var tp in triPaths)
-                    {
-                        var pts = tp.Select(pt => new V2(Math.Round(pt.x, 3), Math.Round(pt.y, 3))).ToList();
-                        if (pts.Count > 1 && (pts[0] - pts[^1]).LengthSq < 1e-12) pts.RemoveAt(pts.Count - 1);
-                        if (pts.Count < 3) continue;
-                        for (int i = 1; i + 1 < pts.Count; i++)
-                        {
-                            var a = pts[0]; var b = pts[i]; var c = pts[i + 1];
-                            double area2 = V2.Cross(b - a, c - a);
-                            if (Math.Abs(area2) < 1e-8) continue;
-                            if (area2 < 0) (b, c) = (c, b);
-                            capTris.Add((a, b, c));
-                        }
-                    }
-                }
-            }
-            catch
-            {
-                capTris.Clear();
-            }
+            var capTris = TriangulateCap(outer, holes);
             if (capTris.Count == 0) continue;
 
             // Top and bottom caps.
@@ -234,6 +172,72 @@ public static class MeshBuilder
             local.EnsureOutward();
             target.Append(local);
         }
+    }
+
+    private static V2 Snap(V2 p) => new(Math.Round(p.X, 3), Math.Round(p.Y, 3));
+
+    /// <summary>Removes duplicate and collinear vertices so Clipper's triangulator never emits zero-area triangles.</summary>
+    private static List<V2> CleanContour(IEnumerable<V2> raw)
+    {
+        var pts = PolygonOps.RemoveConsecutiveDuplicates(raw.Select(Snap).ToList(), true, 1e-6);
+        bool changed = true; int guard = 0;
+        while (changed && guard++ < 200 && pts.Count > 3)
+        {
+            changed = false;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var prev = pts[(i - 1 + pts.Count) % pts.Count];
+                var cur = pts[i];
+                var next = pts[(i + 1) % pts.Count];
+                double cross = V2.Cross(cur - prev, next - cur);
+                if (Math.Abs(cross) < 1e-9 && V2.Dot(cur - prev, next - cur) > 0)
+                {
+                    pts.RemoveAt(i);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        return pts;
+    }
+
+    private static List<(V2 A, V2 B, V2 C)> TriangulateCap(List<V2> outer, List<List<V2>> holes)
+    {
+        var contours = new PathsD();
+        void AddContourPath(List<V2> c)
+        {
+            var p = new PathD();
+            foreach (var v in c) p.Add(new PointD(v.X, v.Y));
+            contours.Add(p);
+        }
+        AddContourPath(outer);
+        foreach (var h in holes) AddContourPath(h);
+
+        var capTris = new List<(V2 A, V2 B, V2 C)>();
+        try
+        {
+            var triResult = Clipper.Triangulate(contours, 3, out PathsD triPaths, false);
+            if (triResult != TriangulateResult.success) return capTris;
+            foreach (var tp in triPaths)
+            {
+                var pts = tp.Select(pt => new V2(Math.Round(pt.x, 3), Math.Round(pt.y, 3))).ToList();
+                if (pts.Count > 1 && (pts[0] - pts[^1]).LengthSq < 1e-12) pts.RemoveAt(pts.Count - 1);
+                if (pts.Count < 3) continue;
+                for (int i = 1; i + 1 < pts.Count; i++)
+                {
+                    var a = pts[0]; var b = pts[i]; var c = pts[i + 1];
+                    double area2 = V2.Cross(b - a, c - a);
+                    if (Math.Abs(area2) < 1e-8) continue;
+                    if (area2 < 0) (b, c) = (c, b);
+                    capTris.Add((a, b, c));
+                }
+            }
+        }
+        catch
+        {
+            capTris.Clear();
+        }
+        return capTris;
     }
 
     private static void AddQuad(MeshData mesh, int a, int b, int c, int d, RegionKind region)

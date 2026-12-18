@@ -58,7 +58,6 @@ public static class MaskOps
         if (radius <= 0) return (bool[])src.Clone();
         var tmp = new bool[w * h];
         var dst = new bool[w * h];
-        int win = 2 * radius + 1;
         // horizontal OR
         for (int y = 0; y < h; y++)
         {
@@ -100,11 +99,9 @@ public static class MaskOps
             for (int x = 0; x <= radius && x < w; x++) if (src[row + x]) count++;
             for (int x = 0; x < w; x++)
             {
-                // Pixels outside the image count as background, so shapes near the edge erode safely.
-                int total = win;
-                int valid = 1;
-                for (int k = Math.Max(0, x - radius); k <= Math.Min(w - 1, x + radius); k++) valid++;
-                tmp[row + x] = count >= win && count == win; // count==win guarantees every position in the window is foreground and inside
+                // Pixels outside the image count as background, so shapes near the edge erode safely:
+                // only a completely filled window (count == win) stays foreground.
+                tmp[row + x] = count == win;
                 int add = x + radius + 1, rem = x - radius;
                 if (add < w && src[row + add]) count++;
                 if (rem >= 0 && src[row + rem]) count--;
@@ -160,7 +157,7 @@ public static class MaskOps
         return result;
     }
 
-    public static List<int> ComponentAreas(bool[] mask, int w, int h, bool eightConnected = true)
+    private static (int[] Labels, List<int> Areas) LabelComponents(bool[] mask, int w, int h, bool eightConnected)
     {
         var labels = new int[w * h];
         var areas = new List<int>();
@@ -171,10 +168,12 @@ public static class MaskOps
             if (!mask[i] || labels[i] != 0) continue;
             label++;
             int area = 0;
-            labels[i] = label; stack.Push(i);
+            labels[i] = label;
+            stack.Push(i);
             while (stack.Count > 0)
             {
-                int cur = stack.Pop(); area++;
+                int cur = stack.Pop();
+                area++;
                 int x = cur % w, y = cur / w;
                 for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
@@ -189,41 +188,22 @@ public static class MaskOps
             }
             areas.Add(area);
         }
-        return areas;
+        return (labels, areas);
+    }
+
+    public static List<int> ComponentAreas(bool[] mask, int w, int h, bool eightConnected = true)
+    {
+        return LabelComponents(mask, w, h, eightConnected).Areas;
     }
 
     public static void RemoveSmallComponents(bool[] mask, int w, int h, int minAreaPx)
     {
         if (minAreaPx <= 1) return;
-        var labels = new int[w * h];
-        var stack = new Stack<int>();
-        int label = 0;
-        var components = new List<(int Label, int Area, int Seed)>();
-        for (int i = 0; i < mask.Length; i++)
+        var (labels, areas) = LabelComponents(mask, w, h, eightConnected: true);
+        for (int i = 0; i < labels.Length; i++)
         {
-            if (!mask[i] || labels[i] != 0) continue;
-            label++;
-            int area = 0; labels[i] = label; stack.Push(i);
-            while (stack.Count > 0)
-            {
-                int cur = stack.Pop(); area++;
-                int x = cur % w, y = cur / w;
-                for (int dy = -1; dy <= 1; dy++)
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    if (dx == 0 && dy == 0) continue;
-                    int nx = x + dx, ny = y + dy;
-                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-                    int ni = ny * w + nx;
-                    if (mask[ni] && labels[ni] == 0) { labels[ni] = label; stack.Push(ni); }
-                }
-            }
-            components.Add((label, area, i));
-        }
-        foreach (var (lab, area, _) in components)
-        {
-            if (area >= minAreaPx) continue;
-            for (int i = 0; i < labels.Length; i++) if (labels[i] == lab) mask[i] = false;
+            int label = labels[i];
+            if (label > 0 && areas[label - 1] < minAreaPx) mask[i] = false;
         }
     }
 

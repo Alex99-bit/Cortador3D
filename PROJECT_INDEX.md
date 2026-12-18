@@ -1,7 +1,7 @@
 # Cortador3D Studio — Índice del proyecto
 
-> Snapshot del código: **2026-12-16** · Raíz: `E:\Docs II\Cortador3D` · Versión: **1.0.0**  
-> Índice legible por máquina: [`project-index.json`](project-index.json) (54 archivos, 49 tipos C#, 17 pruebas).  
+> Snapshot del código: **2026-12-18** (estructura refactorizada, versión 1.1.0) · Raíz: `E:\Docs II\Cortador3D` · Versión: **1.1.0**  
+> La lógica se organiza en clases parciales por responsabilidad (UI, CLI, geometría y pruebas); el comportamiento público se mantiene. Nomenclatura de versiones: tag `vX.Y.Z`, release y ensamblados `X.Y.Z`.  
 > Guía de usuario y detalles técnicos: [`README.md`](README.md).
 
 ## 1. Resumen ejecutivo
@@ -15,12 +15,12 @@
 | CLI | `src/Cortador3D.Cli` → `cortador3d-cli.exe` (`generate`, `inspect`, `ai`, `ai-models`, `options`, `presets`) con salida `--json` para agentes |
 | Salida | Cortadores imprimibles en STL binario, 3MF y OBJ (milímetros) |
 | Motor de generación | **Geometría 2D por IA** (OpenCode local con visión → SVG); conversión y malla 3D local determinista: `AiSvgShapeExtractor` + `CutterBuilder.Build` |
-| CLI | `src/Cortador3D.Cli` → `cortador3d-cli.exe` (`generate`, `inspect`, `ai`, `options`, `presets`) con `--json` |
-| Asistente IA | **Opcional y bajo demanda** (`MainWindow.Ai.cs` + `AiService.cs`); solo chat/paramétricos |
+| Asistente IA | **Opcional y bajo demanda** (`MainWindow.Ai.cs` + `AiService*.cs`); solo chat/paramétricos |
 | Pruebas | 17/17 correctas (`tests\Cortador3D.Tests`, consola, sin dependencias externas) |
 | Generación IA | `AiCutterGeometry` (OpenCode local con visión) → SVG; `AiSvgShapeExtractor` → `ShapeData`; `CutterBuilder` → malla |
 | Ejecutable publicado | `dist\Cortador3D\Cortador3D.exe` (~60 MB, self-contained single-file) |
-| ZIP distribuible | `dist\Cortador3D-Studio-1.0-win-x64.zip` |
+| ZIP distribuible | `dist\Cortador3D-Windows-x64.zip` |
+| Launcher publicado | `dist\Cortador3D-Launcher.exe` y `dist\checksums.txt` |
 | Acceso directo | `Cortador3D Studio.lnk` → `dist\Cortador3D\Cortador3D.exe` |
 
 **Invariante principal:** la geometría 2D se obtiene de la IA local (`AiCutterGeometry` → OpenCode, salida SVG) y `AiSvgShapeExtractor` la convierte en `ShapeData`; `CutterBuilder` / `MeshBuilder` / `Exporters` son deterministas y no referencian IA ni red. El antiguo pipeline heurístico local (`ImageShapeExtractor` / `ModelShapeExtractor`) ya no se usa en la generación por defecto.
@@ -30,21 +30,21 @@
 ## 2. Flujo de datos
 
 ```
-Archivo (imagen / STL, OBJ, GLB)
+Archivo (imagen / STL, OBJ, GLB) o prompt de texto
         │
         ▼
-[MainWindow.LoadSourceAsync]  (background Task, debounce en cambios → BuildNowAsync)
+[MainWindow.LoadSourceAsync / GenerateFromPrompt_Click]
         │
-        ├── Imagen ──► ImageShapeExtractor.Extract
-        │                 • LoadBitmap → BGRA32 (WPF, máx. 1500 px)
-        │                 • BuildSilhouetteMask  (Auto / DarkOnLight / LightOnDark / Alpha / CornerColor)
-        │                 • VectorizeMask        (marching squares → Chaikin → RDP → ajuste a mm)
-        │                 • detalle del sello    (Auto / DarkLines / EdgesSobel → Zhang-Suen → trazado)
+        ├── Sin SVG en caché, «Regenerar» o edición por prompt
+        │       └──► AiCutterGeometry.GenerateSvgAsync
+        │                 • OpenCode local con visión (modelo recomendado y respaldos)
+        │                 • opencode-cli run --format json; extrae el SVG diseñado
+        │                 • reintento de detalles del sello si faltan trazos
         │
-        └── Modelo ──► ModelShapeExtractor.ExtractFromFile
-                          • LoadMesh  (STL binario/ASCII, OBJ, GLB glTF 2.0)
-                          • RasterizeProjection (eje Z/Y/X, giro, scanline)
-                          • VectorizeMask (mismo pipeline que imagen)
+        └── SVG cacheado / guardado en el proyecto
+                └──► AiSvgShapeExtractor.Extract
+                          • paths, polígonos, círculos, elipses, rectángulos y transforms
+                          • silueta y huecos en mm; detalles → DetailLines
         │
         ▼
 ShapeData { Loops (mm, CCW, IsHole), DetailLines, WidthMm, HeightMm, Diagnostics }
@@ -65,7 +65,7 @@ BuildResult { Mesh, Stats, Validation, Diagnostics }
         └── ExportWithDialog         (STL / 3MF / OBJ; sello con relieve → ForUpsideDownPrint)
 ```
 
-**Disparadores de reconstrucción:** `MainWindow.Config_PropertyChanged` → `ScheduleBuild()` (DispatcherTimer 240 ms) → `BuildNowAsync()`, que **vuelve a extraer la forma desde el archivo** con la configuración actual y luego construye la malla. `_loadVersion` / `_buildVersion` descartan resultados obsoletos.
+**Disparadores de reconstrucción:** `MainWindow.Config_PropertyChanged` → `ScheduleBuild()` (DispatcherTimer 240 ms) → `BuildNowAsync()`, que **vuelve a interpretar el SVG cacheado** con la configuración actual y luego construye la malla (solo llama a `AiCutterGeometry` si no hay SVG válido). `_loadVersion` / `_buildVersion` descartan resultados obsoletos. El pipeline heurístico `ImageShapeExtractor` / `ModelShapeExtractor` queda como legacy para pruebas y herramientas, no para la generación por defecto.
 
 ---
 
@@ -77,8 +77,13 @@ BuildResult { Mesh, Stats, Validation, Diagnostics }
 | --- | --- | --- |
 | `src/Cortador3D/App.xaml(.cs)` | Arranque WPF, fusión de `Themes/Theme.xaml`, `StartupUri=MainWindow.xaml`. | `App` |
 | `src/Cortador3D/MainWindow.xaml` | Layout completo: barra de título personalizada (`WindowChrome`), panel izquierdo con pestañas **Forma / Perfil / Sello / Asa**, visor central 3D/2D, barra de exportación, panel IA, modal de Ajustes IA, toast, overlays de inicio/carga/avisos. | `SliderField` (×N), `ProfilePreview`, `CutterViewport`, `ContourPreview`, `ViewReliefButton`, `StampUpsideDownCheck`, `DetailModeCombo`, `BackgroundModeCombo`, `ModalOverlay`, `Toast` |
-| `src/Cortador3D/MainWindow.xaml.cs` | Estado de la app, carga de fuentes, sincronización de combos, disponibilidad de opciones, plantillas, exportación, guardar/abrir/nuevo proyecto, atajos, drag & drop, argumentos de arranque. | `MainWindow` (partial), `SourceKind` |
-| `src/Cortador3D/MainWindow.Ai.cs` | Chat IA perezoso: conexión al primer uso, burbujas, sugerencias, aplicación de parches JSON al `CutterConfig`, modal de Ajustes IA, conexión OpenCode/OpenAI-compatible. | `EnsureAiStartedAsync`, `SendAiAsync`, `ApplyAiPatch`, `ClampConfigToUiRanges`, `UpdateAiStatusUi`, `TestAi_Click`, `SaveAiSettings_Click` |
+| `src/Cortador3D/MainWindow.xaml.cs` | Núcleo de la ventana: estado, arranque, argumentos, combos y disponibilidad de opciones. | `MainWindow` (partial), `SourceKind` |
+| `src/Cortador3D/MainWindow.Build.cs` | Carga de fuentes, caché de geometría SVG, construcción debounced y actualización de estadísticas/leyenda. | `LoadSourceAsync`, `BuildNowAsync`, `ApplyResultToUi`, `UpdateStatsUi` |
+| `src/Cortador3D/MainWindow.Source.cs` | Importación, ejemplos, regeneración IA, creación/edición por prompt, geometría guardada y plantillas. | `GenerateFromPrompt_Click`, `ApplyStoredGeometryAsync`, `ClearSource_Click`, `ApplyPreset` |
+| `src/Cortador3D/MainWindow.Project.cs` | Exportación STL/3MF/OBJ (giro boca abajo) y guardar/abrir/nuevo proyecto. | `ExportWithDialog`, `SaveProject`, `LoadProjectAsync`, `NewProject_Click` |
+| `src/Cortador3D/MainWindow.Ui.cs` | Barra del visor, banner/toast, drag & drop, cromo de ventana y contexto del proyecto. | `ShowBanner`, `ShowToast`, `HandleDrop`, `Window_KeyDown`, `BuildProjectContext` |
+| `src/Cortador3D/MainWindow.Ai.cs` | Chat IA perezoso: conexión al primer uso, burbujas, sugerencias, aplicación de parches JSON al `CutterConfig`. | `EnsureAiStartedAsync`, `SendAiAsync`, `ApplyAiPatch`, `ClampConfigToUiRanges`, `UpdateAiStatusUi` |
+| `src/Cortador3D/MainWindow.AiSettings.cs` | Modal de Ajustes IA y selector de modelos con visión de OpenCode. | `OpenAiSettings_Click`, `TestAi_Click`, `SaveAiSettings_Click`, `LoadOpenCodeModelsAsync` |
 | `src/Cortador3D/MainWindow.Dev.cs` | Utilidades de automatización: espera de IA y render interno de la ventana a PNG. | `WaitForAiReadyAsync`, `CaptureWindowToPng` |
 | `src/Cortador3D/Themes/Theme.xaml` | Paleta oscura + ámbar, iconos vectoriales (geometrías 24×24), estilos de botones, ComboBox, SwitchCheckBox, Slider, ScrollBar, TabControl, tarjetas, tooltips. | `BgBase`, `AccentBrush`, `PrimaryButton`, `SoftButton`, `SwitchCheckBox`, `AppComboBox`, `ConfigTabControl`, `ChoiceRadio`, `ToolToggleButton` |
 
@@ -93,7 +98,7 @@ BuildResult { Mesh, Stats, Validation, Diagnostics }
 
 ### 3.3 Modelos (`src/Cortador3D/Models/`)
 
-`Models/CutterConfig.cs` — enums con `[DisplayName]` y configuración observable (341 líneas):
+`Models/CutterOptions.cs` — enums con `[DisplayName]`, `OptionItem<T>` y `CutterOptionRanges` (rangos/pasos numéricos compartidos por UI, CLI y validación). `Models/CutterConfig.cs` — configuración observable y `ClampToUiRanges()`. `Models/CutterConfig.Mapping.cs` — `ApplyPartial` (alias/JSON/enums), `Clone`/`CopyFrom`, `ToContextDictionary` y evento `AppliedFromAi`.
 
 | Enum | Valores |
 | --- | --- |
@@ -132,23 +137,24 @@ Opciones de `CutterConfig` (todas notifican `PropertyChanged` y se serializan en
 
 | Archivo | Responsabilidad | Funciones / clases clave |
 | --- | --- | --- |
-| `ImageShapeExtractor.cs` (470 líneas) | Pipeline de imagen completo. `LoadBitmap` (decode WPF + escala máx. 1500 px). `BuildSilhouetteMask`: elige modo efectivo; `DetectAutomaticMode` → transparencia ≥2% = Alpha; borde uniforme (σ≤26) = Otsu luminancia si blanco/negro, distancia de color si es de color; borde complejo = Otsu con polaridad por brillo. `VectorizeMask`: `FillHoles` opcional, `ContourTracer.TraceSoft` (marching squares interpolado sobre campo suavizado), clasificación exterior/hueco por paridad, `ContourOps.SmoothSimplifyClosed` (suavizado con preservación de esquinas, simplificación adaptativa por error y presupuesto manual de vértices), ajuste exacto al ancho, líneas de detalle. `ChooseAutoDetailMode`: cobertura de píxeles oscuros en interior erosionado dentro de `[0.12%, 42%]` → `DarkLines`; si no → `EdgesSobel` (umbral auto-relajado). Detalle: margen = `WallThickness/2 + DetailMargin`, erosión, componentes pequeños, Zhang-Suen, trazado, Chaikin, RDP, longitud mín. 1,2 mm. | `LoadBitmap`, `Extract`, `BuildSilhouetteMask`, `DetectAutomaticMode`, `VectorizeMask`, `ChooseAutoDetailMode`; `BitmapData` |
-| `MaskOps.cs` (396 líneas) | Procesamiento binario: Otsu (histogramas 256), dilatación/erosión separables, apertura/cierre, relleno de huecos por flood-fill, componentes, eliminación de pequeños, Sobel, esqueleto Zhang-Suen, trazado de esqueleto 8-conexo a polilíneas (nodos, uniones, ciclos). | `OtsuThreshold`, `OtsuFromHistogram`, `Dilate`, `Erode`, `OpenClose`, `FillHoles`, `RemoveSmallComponents`, `SobelMagnitude`, `Skeletonize`, `TraceSkeleton` |
-| `ContourTracer.cs` | Marching squares sobre rejilla con padding; puntos de cruce en coordenadas duplicadas enteras; unión de aristas en bucles cerrados; resolución determinista de sillas. | `Trace(mask, w, h)` |
-| `ModelShapeExtractor.cs` (379 líneas) | Importación 3D y silueta: STL binario/ASCII, OBJ (caras con fan), GLB glTF 2.0 (chunks JSON/BIN, POSITION, índices u8/u16/u32, transforms de nodos, sin Draco). `RasterizeProjection`: eje Z/Y/X, rotación, ajuste con padding, relleno scanline de triángulos, cierre/apertura para poros; luego `ImageShapeExtractor.VectorizeMask`. | `ExtractFromFile`, `LoadMesh`, `LoadStl`, `LoadObj`, `LoadGlb`, `RasterizeProjection`; `TriMesh` |
-| `CutterBuilder.cs` (510 líneas) | Núcleo del cortador. `BuildProfile`: perfil cerrado (D,Z) con filo recto/bisel exterior/interior/doble, reborde solo hacia fuera (superior o inferior), límites y diagnósticos. `PrepareBodyLoop`/`CollapseShortEdges`: si un raíl se autointersecta, colapsa aristas cortas progresivamente. Barrido por contorno → toroide estanco. Sello: placa = silueta interior offset `-(t/2 − overlap)` (Clipper2), triangulación y extrusión; relieves = ribbons de `DetailLines` (ancho `DetailWidthMm`), `Inflate(-0.15)` + `Intersect` contra placa, extrusión `[recess − detailH, recess + 0.35]`. Avisos de soportes según asa / `StampExportUpsideDown`. Asa puente: intersecciones con línea central, arco con esquinas redondeadas, tubo de 16 lados, pies embebidos. Validación final. | `Build`, `BuildProfile`, `ValidateRails`, `PrepareBodyLoop`, `CollapseShortEdges`, `BuildBridgeHandle`, `BuildClipperRegion`, `ClipperToPolygons`, `ValidateMesh` |
-| `MeshBuilder.cs` (250 líneas) | Primitivas de malla estanca: `SweepClosedProfile` (perfil cerrado a lo largo de un contorno CCW con vectores miter, clamp 2,4), `SweepTube` (transporte paralelo, tapas en abanico), `ExtrudePolygons` (snapea a 0,001 mm, limpia duplicados/colineales, triangula con `Clipper.Triangulate`, tapas + paredes, `EnsureOutward`), `IsEdgeManifold`. | `SweepClosedProfile`, `SweepTube`, `ExtrudePolygons`, `IsEdgeManifold` |
-| `PolygonOps.cs` (269 líneas) | Utilidades 2D: área, perímetro, centroide, bounds, point-in-polygon, Chaikin cerrado/abierto, RDP abierto/cerrado, resample, intersección estricta de segmentos, `IsSimplePolygon`, `BuildRibbon`, `RightNormal`, `MiterVector`. | ver nombres |
-| `Exporters.cs` (99 líneas) | `ExportStl` (binario, 84 + 50·n bytes), `ExportObj`, `Export3Mf` (ZIP con `[Content_Types].xml`, `_rels/.rels`, `3D/3dmodel.model`, unidad milímetro, título escapado), `ForUpsideDownPrint`: rotación propia 180° alrededor de X `(x, minY+maxY−y, maxZ−z)` que conserva orientación y winding (no es espejo). | `ForUpsideDownPrint`, `ExportStl`, `ExportObj`, `Export3Mf` |
-| `ProjectStore.cs` | `ProjectFile` (Version, SourceType, SourcePath, Config); JSON indentado con enums como string; `ProjectStore.Save/Load`; `AppPaths.DataDir` (`%LOCALAPPDATA%\Cortador3D`), `SettingsFile`, `ExportsDir` (`Documentos\Cortador3D\Exportaciones`). | `ProjectFile`, `ProjectStore`, `AppPaths` |
-| `AiService.cs` | Asistente desacoplado y perezoso. El constructor **no** inicia nada; `InitializeAsync()` se llama bajo demanda. OpenCode local: descubre `opencode-cli.exe`, arranca `serve --hostname 127.0.0.1 --port <libre> --print-logs`, lee URL/contraseña de stdout, auth Basic `opencode:<pw>`, espera catálogo `/api/model`, elige un modelo rápido del catálogo (`opencode-go/gpt-5.6-luna` y respaldos), usa `POST /api/experimental/generate/text` con `{prompt, model}` (sin agente, sin herramientas; reintenta si el catálogo aún no está listo). `ListOpenCodeModelsAsync` lee el catálogo `/api/model` (visión, variantes) para el selector de Ajustes IA y la CLI. Modelo recomendado por defecto para geometría: `opencode-go/gpt-5.6-luna#low` (migración automática desde el antiguo `opencode/deepseek-v4.1-flash`). Proveedor alternativo OpenAI-compatible (`/chat/completions`, Bearer). Historial de 6 turnos local; `ParseReply` extrae bloque ```` ```cortador3d {...} ``` ```` y lo convierte en parche. Limpieza del servidor en `Dispose`. | `AiSettings`, `AiSettingsStore`, `AiOpenCodeModel`, `AiReply`, `AiService` (`SendAsync`, `InitializeAsync`, `ApplySettingsAsync`, `ListOpenCodeModelsAsync`, `DefaultGeometryModel`, `ResetConversation`, `ParseReply`, `TestOpenAiAsync`, `DiscoverOpenCodeCli`) |
+| `ImageShapeExtractor.cs` + `.Details.cs` | Pipeline de imagen. `LoadBitmap` (decode WPF + escala máx. 1500 px). `BuildSilhouetteMask`: elige modo efectivo; `DetectAutomaticMode` → transparencia ≥2% = Alpha; borde uniforme (σ≤26) = Otsu luminancia si blanco/negro, distancia de color si es de color; borde complejo = Otsu con polaridad por brillo. `VectorizeMask`: `FillHoles` opcional, `ContourTracer.TraceSoft`, clasificación exterior/hueco y filtrado compartidos con `PolygonOps`, `ContourOps.SmoothSimplifyClosed`, ajuste exacto al ancho. `ExtractDetailLines`/`ChooseAutoDetailMode`: detección de líneas oscuras o bordes Sobel, erosión, componentes pequeños, Zhang-Suen, trazado, Chaikin, RDP. | `LoadBitmap`, `Extract`, `BuildSilhouetteMask`, `VectorizeMask`; `BitmapData` |
+| `MaskOps.cs` | Procesamiento binario: Otsu (histogramas 256), dilatación/erosión separables, apertura/cierre, relleno de huecos por flood-fill, etiquetado de componentes compartido, eliminación de pequeños, Sobel, esqueleto Zhang-Suen, trazado de esqueleto 8-conexo a polilíneas. | `OtsuThreshold`, `OtsuFromHistogram`, `Dilate`, `Erode`, `OpenClose`, `FillHoles`, `RemoveSmallComponents`, `SobelMagnitude`, `Skeletonize`, `TraceSkeleton` |
+| `ContourTracer.cs` | Marching squares sobre rejilla con padding y campo suavizado; enlace de bucles compartido (`LinkLoops`); resolución determinista de sillas. | `Trace(mask, w, h)`, `TraceSoft` |
+| `ModelShapeExtractor.cs` + `.Loaders.cs` | `Loaders`: STL binario/ASCII, OBJ (caras con fan), GLB glTF 2.0 (chunks JSON/BIN, POSITION, índices u8/u16/u32, transforms de nodos, sin Draco). Núcleo: `ExtractFromFile`, `RasterizeProjection` (eje Z/Y/X, rotación, scanline) y llamada a `ImageShapeExtractor.VectorizeMask`. | `ExtractFromFile`, `LoadMesh`, `LoadStl`, `LoadObj`, `LoadGlb`, `RasterizeProjection`; `TriMesh` |
+| `CutterBuilder.cs` + `.Profile.cs` / `.Handle.cs` / `.Clipper.cs` / `.Validation.cs` | Núcleo del cortador: construcción completa (cuerpo, placa/relieve del sello, asa y validación); perfil (D,Z) con biseles y reborde; preparación de raíles; asa puente; helpers Clipper2 (`BuildClipperRegion`, `ClipperToPolygons` sin búsqueda redundante) y validación estanca. | `Build`, `BuildProfile`, `PrepareBodyLoop`, `BuildBridgeHandle`, `BuildClipperRegion`, `ClipperToPolygons`, `ValidateMesh` |
+| `MeshBuilder.cs` | Primitivas de malla estanca: `SweepClosedProfile`, `SweepTube`, `ExtrudePolygons` (limpieza de contornos y triangulación de tapas en helpers), `IsEdgeManifold`. | `SweepClosedProfile`, `SweepTube`, `ExtrudePolygons`, `IsEdgeManifold` |
+| `PolygonOps.cs` | Utilidades 2D: área, perímetro, centroide, bounds, point-in-polygon, Chaikin, RDP, resample, intersecciones, `IsSimplePolygon`, `BuildRibbon`, `RightNormal`, `MiterVector`; helpers compartidos de bucles (`ClassifyContainment`, `RecomputeParents`, `FilterLoops`, `LoopBounds`). | ver nombres |
+| `Exporters.cs` | `ExportStl`, `ExportObj`, `Export3Mf`, `Export` (despacho por formato), `ShouldFlipStampForExport` (regla compartida UI/CLI), `ForUpsideDownPrint` (rotación 180° en X que conserva winding). | `Export`, `ShouldFlipStampForExport`, `ForUpsideDownPrint` |
+| `ProjectStore.cs` | `ProjectFile` (Version, SourceType, SourcePath, GeometrySvg, GeometrySummary, Config); JSON indentado con enums como string; `ProjectStore.Save/Load`; `AppPaths`. | `ProjectFile`, `ProjectStore`, `AppPaths` |
+| `AiService.cs` + `.OpenCode.cs` / `AiModels.cs` / `OpenCodeServer.cs` | Asistente desacoplado y perezoso (`AiService.cs`), cliente OpenCode y catálogo de modelos (`AiService.OpenCode.cs`), ajustes/modelos/reply (`AiModels.cs`), proceso servidor privado reutilizable (`OpenCodeServer.cs`, parseo de URL/contraseña y parada segura) y log opcional (`AiLog.cs`). `ListOpenCodeModelsAsync` lee `/api/model`; `SendAsync` usa `generate/text` o `/chat/completions`. | `AiService`, `AiSettings`, `AiSettingsStore`, `AiOpenCodeModel`, `AiReply`, `OpenCodeServer` |
+| `AiCutterGeometry.cs` + `.Prompt.cs` | Generación IA del SVG: candidatos de modelo con respaldo, ejecución de `opencode-cli run --format json` con timeout total/inactividad, extracción del SVG y reintento sin SVG. El prompt contractual se construye en `.Prompt.cs`; `StampDetailRetryPrompt` se comparte con UI/CLI. | `GenerateSvgAsync`, `DefaultGeometryModel` (en `AiService`), `StampDetailRetryPrompt` |
 
 ### 3.5 Pruebas y herramientas
 
 | Archivo | Responsabilidad |
 | --- | --- |
 | `tests/Cortador3D.Tests/Cortador3D.Tests.csproj` | Consola `net9.0-windows`, `UseWPF=true`, referencia al proyecto de la app. |
-| `tests/Cortador3D.Tests/Program.cs` (628 líneas) | Arnés de pruebas con `Run(nombre, test)`, utilidades `Assert`, generación de PNG sintéticos con WPF, escritura de STL/OBJ/GLB mínimos, 17 conjuntos (ver §6). Salida con código 0/1. |
+| `tests/Cortador3D.Tests/Program.cs` + `Tests.*.cs` | Arnés (`Run`, `Assert`, helpers Circle/Star/ShapeFromLoops) y 17 conjuntos separados por área: `Tests.Geometry.cs`, `Tests.Image.cs`, `Tests.ContourAndAi.cs`, `Tests.ModelExport.cs`. Salida con código 0/1. |
 | `tests/Cortador3D.Tests/SampleGenerator.cs` (200 líneas) | Genera las muestras `estrella.png`, `corazon.png`, `galleta.png` y `modelo_estrella.stl` con DrawingVisual/RenderTargetBitmap y STL binario. Se invoca con `Cortador3D.Tests.exe --generate-samples <carpeta>`. |
 
 ---
@@ -196,12 +202,14 @@ Salida esperada de `Cortador3D.Tests.exe`:
 7. `Imagen sintética: silueta + detalles` — line-art + donut alfa (hueco conservado).
 8. `Muestras incluidas: clásico, sello, asa y Sobel` — `estrella`, `galleta`, `corazon`; sello con DarkLines y Sobel; combinación sello+asa.
 9. `Sello automático (line art, icono relleno, ilustración)` — `DetailMode.Auto`; icono relleno no genera esqueleto interno; icono con emblema genera 4 trazos.
-10. `Fondo automático (transparencia y fondo de color)` — icono pastel transparente (3821 mm²) y fondo turquesa (3817 mm²) con `BackgroundMode.Auto`.
-11. `Sello: exportación boca abajo sin soportes` — rotación conserva volumen, apoya en z=0, placa hasta 15,5, relieve hasta 16,7 (+1,2 mm), filo arriba en z=20; avisos al desactivar giro o añadir asa.
-12. `Modelo: proyección STL/OBJ/GLB` — esfera STL (75 mm), rombo OBJ, GLB mínimo; STL ida y vuelta.
-13. `Exportación STL/OBJ/3MF` — tamaño STL exacto, 3MF válido con XML y título escapado.
-14. `Proyecto: guardar y cargar` — round-trip de configuración, incluido `StampExportUpsideDown=false`.
-15. `Casos límite y errores controlados` — forma vacía, parámetros extremos, parche IA con alias, imagen vacía.
+10. `Fondo automático (transparencia y fondo de color)` — icono pastel transparente (3862 mm²) y fondo turquesa (3862 mm²) con `BackgroundMode.Auto`.
+11. `Contorno: suavidad, esquinas y presupuesto de vértices` — disco automático (159 vértices, error 0,123 mm), niveles low/high (24/386), 256 px (119); estrella girada 82° con punta a 0,11 mm.
+12. `Geometría IA: SVG a cortador (silueta, huecos y relieve)` — SVG con 2 bucles (192 vértices) y 2 detalles → malla válida de 4176 triángulos.
+13. `Sello: exportación boca abajo sin soportes` — rotación conserva volumen, apoya en z=0, placa hasta 15,5, relieve hasta 16,7 (+1,2 mm), filo arriba en z=20; avisos al desactivar giro o añadir asa.
+14. `Modelo: proyección STL/OBJ/GLB` — esfera STL (75 mm), rombo OBJ, GLB mínimo; STL ida y vuelta.
+15. `Exportación STL/OBJ/3MF` — tamaño STL exacto, 3MF válido con XML y título escapado.
+16. `Proyecto: guardar y cargar` — round-trip de configuración y geometría SVG, incluido `StampExportUpsideDown=false`.
+17. `Casos límite y errores controlados` — forma vacía, parámetros extremos, parche IA con alias, imagen vacía.
 
 Comando: `E:\Docs II\Cortador3D\tests\Cortador3D.Tests\bin\Debug\net9.0-windows\Cortador3D.Tests.exe` (compilar antes con `dotnet build Cortador3D.sln`).
 
@@ -215,12 +223,14 @@ Comando: `E:\Docs II\Cortador3D\tests\Cortador3D.Tests\bin\Debug\net9.0-windows\
 | `src/Cortador3D/Assets/Samples/` | `estrella.png`, `galleta.png`, `corazon.png`, `modelo_estrella.stl` (se copian a la salida con `PreserveNewest`). |
 | `samples/` | Copia de las muestras para el usuario. |
 | `docs/` | `captura-3d-ia.png`, `captura-principal.png`, `captura-2d-sello.png`, `captura-sello.png`, `captura-perfil.png`. |
-| `dist/Cortador3D/` | Publicación self-contained: `Cortador3D.exe`, `Assets/`, `docs/`, `README.md`. |
-| `dist/Cortador3D-Studio-1.0-win-x64.zip` | ZIP de `dist/Cortador3D`. |
+| `dist/Cortador3D/` | Publicación self-contained: `Cortador3D.exe`, `Assets/`, `docs/`, `README.md`, `LICENSE`. |
+| `dist/Cortador3D-Windows-x64.zip` | ZIP de `dist/Cortador3D` (mismo nombre que el asset de release). |
+| `dist/Cortador3D-Launcher.exe` | Launcher self-contained para Windows x64. |
+| `dist/checksums.txt` | Sumas SHA-256 del ZIP y del launcher. |
 | `Cortador3D Studio.lnk` | Acceso directo al ejecutable publicado. |
 | `%LOCALAPPDATA%\Cortador3D\settings.json` | Ajustes de IA (proveedor, ruta CLI, URL/modelo/clave OpenAI-compatible). |
 | `Documentos\Cortador3D\Exportaciones` | Carpeta inicial sugerida al exportar. |
-| `*.cortador3d` | Proyecto JSON: `Version`, `SourceType` (`image`/`model`/`none`), `SourcePath`, `Config`. |
+| `*.cortador3d` | Proyecto JSON: `Version` (3), `SourceType` (`image`/`model`/`prompt`/`none`), `SourcePath`, `GeometrySvg`, `GeometrySummary`, `Config`. |
 | `obj/`, `bin/`, `dist/`, `.vs/` | Generados; ignorados en `.gitignore` (excepto `dist/` que se publica manualmente). |
 
 ---
@@ -232,12 +242,13 @@ Comando: `E:\Docs II\Cortador3D\tests\Cortador3D.Tests\bin\Debug\net9.0-windows\
 3. **Sello imprimible:** los relieves se modelan colgando de la placa (orientación de uso). Al exportar con `StampExportUpsideDown=true` y sin asa, `Exporters.ForUpsideDownPrint` aplica una **rotación propia** (no espejo) para que el relieve crezca desde la placa. No sustituir por negar solo Z (eso invertiría el dibujo). Con asa no se gira y se avisa de soportes.
 4. **Mallas estancas:** `MeshBuilder.ExtrudePolygons` snapea a 0,001 mm, elimina duplicados/colineales y usa `Clipper.Triangulate`; las tapas y paredes comparten vértices exactos tras `Compact`. Cualquier cambio en triangulación debe pasar `ValidateMesh` (sin aristas abiertas/no manifold ni triángulos degenerados).
 5. **Reborde solo hacia fuera:** el perfil (D,Z) de `BuildProfile` nunca extiende el reborde hacia el interior de la cookie; `PrepareBodyLoop` colapsa aristas cortas si un raíl se autointersecta (p. ej. puntas de estrella).
-6. **Extracción desde cero:** `BuildNowAsync` re-extrae la forma desde el archivo en cada reconstrucción (no cachea `ShapeData`), de modo que todos los parámetros de imagen/modelo y del sello (incluidos detalles) surten efecto. `Dispose` del `ShapeData` no aplica; `CutterBuilder.Build` clona los `Loop2` antes de modificarlos.
+6. **SVG cacheado:** `BuildNowAsync` re-interpreta el SVG cacheado con `AiSvgShapeExtractor.Extract` en cada reconstrucción (no cachea `ShapeData`), de modo que todos los parámetros de contorno, sello y perfil surten efecto sin volver a llamar a OpenCode. Solo se pide un SVG nuevo si no existe caché, se pulsa «Regenerar geometría con IA» o se envía un prompt de edición. Los proyectos guardan `GeometrySvg`/`GeometrySummary` para reabrir el diseño sin regenerarlo; `CutterBuilder.Build` clona los `Loop2` antes de modificarlos.
 7. **Auto heuristics:** `BackgroundMode.Auto` (transparencia ≥2% → Alpha; borde uniforme σ≤26 → Otsu si blanco/negro, si no CornerColor; borde complejo → Otsu por polaridad); `DetailMode.Auto` (proporción de oscuros en interior erosionado 0,12%–42% → DarkLines, si no EdgesSobel). Si se cambian umbrales, actualizar `TestAutoBackground`, `TestAutoStampModes` y `README.md`.
 8. **WPF:** `MainWindow` usa `DataContext = _config`; los `SliderField` y `CheckBox` se enlazan TwoWay contra `CutterConfig`. Las llamadas a UI desde tareas de fondo se marshalean con `Dispatcher`. Las capturas internas usan `RenderTargetBitmap` sobre `WindowBorder`.
 9. **AI perezosa:** `AiService` no arranca en el constructor; `EnsureAiStartedAsync` inicia la primera vez; el servidor privado se mata en `Dispose` (`Window_Closing` → `ShutdownAi`). Los errores de conexión se muestran como burbujas y no afectan a la generación.
-10. **Publicación:** tras cambios de código, ejecutar tests, publicar con el comando de §9, copiar `README.md` y `docs/` a `dist\Cortador3D`, borrar el ZIP viejo y recrearlo; si cambia la ubicación, recrear el `.lnk`.
+10. **Publicación:** tras cambios de código, ejecutar tests, publicar app y launcher con el comando de §9, copiar `README.md`, `LICENSE` y `docs/` a `dist\Cortador3D`, recrear `dist\Cortador3D-Windows-x64.zip` y `dist\checksums.txt`, y borrar artefactos con nombres antiguos; si cambia la ubicación, recrear el `.lnk`.
 11. **Codificación:** todos los archivos de texto están en UTF-8; en PowerShell evitar `Get-Content | Set-Content` sin especificar UTF-8 para no dañar acentos.
+12. **Nomenclatura de versiones:** los tags usan `vX.Y.Z` (por ejemplo `v1.1.0`), las releases se titulan `Cortador3D Studio X.Y.Z`, los ensamblados usan `<Version>X.Y.Z</Version>` y los assets de release no llevan número de versión (`Cortador3D-Launcher.exe`, `Cortador3D-Windows-x64.zip`, `checksums.txt`). El workflow calcula `tag` y `version` a partir del tag para mantener la coherencia.
 
 ---
 
@@ -255,11 +266,17 @@ dotnet build Cortador3D.sln
 # Ejecutar en desarrollo
 dotnet run --project src\Cortador3D\Cortador3D.csproj
 
-# Publicar ejecutable autocontenido
+# Publicar ejecutable autocontenido (versión 1.1.0)
 dotnet publish src\Cortador3D\Cortador3D.csproj -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:Version=1.1.0 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
   -o dist\Cortador3D
+
+# Publicar launcher autocontenido (versión 1.1.0)
+dotnet publish src\Cortador3D.Launcher\Cortador3D.Launcher.csproj -c Release -r win-x64 --self-contained true `
+  -p:Version=1.1.0 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
+  -o artifacts\launcher
 
 # Regenerar muestras (opcional; requiere los tests compilados)
 & 'tests\Cortador3D.Tests\bin\Debug\net9.0-windows\Cortador3D.Tests.exe' --generate-samples 'src\Cortador3D\Assets\Samples'
@@ -274,46 +291,97 @@ dotnet publish src\Cortador3D\Cortador3D.csproj -c Release -r win-x64 --self-con
 
 | Archivo | Líneas | KB |
 | --- | ---: | ---: |
-| `.gitignore` | 8 | 0.1 |
-| `Cortador3D.sln` | 35 | 1.9 |
-| `README.md` | 165 | 16.1 |
-| `PROJECT_INDEX.md` | este documento | — |
-| `project-index.json` | índice máquina | — |
+| `.gitattributes` | 2 | 0.1 |
+| `.github/workflows/release.yml` | 89 | 3.3 |
+| `.gitignore` | 40 | 0.4 |
+| `AGENTS.md` | 71 | 4 |
+| `Cortador3D.sln` | 49 | 3 |
 | `docs/captura-2d-sello.png` | — | 331.2 |
-| `docs/captura-3d-ia.png` | — | 326.4 |
+| `docs/captura-3d-ia.png` | — | 319.7 |
 | `docs/captura-perfil.png` | — | 264.3 |
-| `docs/captura-principal.png` | — | 326.4 |
+| `docs/captura-principal.png` | — | 319.7 |
 | `docs/captura-sello.png` | — | 264.2 |
-| `samples/corazon.png`, `estrella.png`, `galleta.png`, `modelo_estrella.stl` | — | 22.2 / 29.1 / 29.8 / 3.0 |
+| `LICENSE` | 89 | 4.2 |
+| `project-index.json` | 809 | 19.6 |
+| `README.md` | 275 | 17.4 |
+| `samples/corazon.png` | — | 22.2 |
+| `samples/estrella.png` | — | 29.1 |
+| `samples/galleta.png` | — | 29.8 |
+| `samples/modelo_estrella.stl` | — | 3 |
+| `src/Cortador3D.Cli/Cortador3D.Cli.csproj` | 19 | 0.5 |
+| `src/Cortador3D.Cli/Program.AiCommands.cs` | 139 | 5.8 |
+| `src/Cortador3D.Cli/Program.cs` | 221 | 8.2 |
+| `src/Cortador3D.Cli/Program.Helpers.cs` | 189 | 9.2 |
+| `src/Cortador3D.Cli/Program.Options.cs` | 119 | 4.8 |
+| `src/Cortador3D.Cli/Program.Output.cs` | 147 | 6.7 |
+| `src/Cortador3D.Cli/Program.Pipeline.cs` | 313 | 15.6 |
+| `src/Cortador3D.Launcher/Cortador3D.Launcher.csproj` | 16 | 0.5 |
+| `src/Cortador3D.Launcher/GitHubReleaseClient.cs` | 116 | 5.4 |
+| `src/Cortador3D.Launcher/LauncherForm.cs` | 271 | 10.1 |
+| `src/Cortador3D.Launcher/LauncherInstaller.cs` | 202 | 10.1 |
+| `src/Cortador3D.Launcher/Program.cs` | 92 | 3.3 |
 | `src/Cortador3D/app.manifest` | 24 | 1.1 |
-| `src/Cortador3D/App.xaml` / `App.xaml.cs` | 12 / 10 | 0.5 / 0.2 |
-| `src/Cortador3D/AssemblyInfo.cs` | 9 | 0.6 |
-| `src/Cortador3D/Cortador3D.csproj` | 26 | 0.9 |
-| `src/Cortador3D/MainWindow.xaml` | 715 | 77.8 |
-| `src/Cortador3D/MainWindow.xaml.cs` | 1063 | 47.3 |
-| `src/Cortador3D/MainWindow.Ai.cs` | 596 | 26.5 |
-| `src/Cortador3D/MainWindow.Dev.cs` | 46 | 1.6 |
-| `src/Cortador3D/Controls/ContourPreview.cs` | 163 | 10.0 |
-| `src/Cortador3D/Controls/CutterViewport.xaml(.cs)` | 15 / 321 | 0.8 / 14.5 |
-| `src/Cortador3D/Controls/ProfilePreview.cs` | 96 | 5.5 |
-| `src/Cortador3D/Controls/SliderField.xaml(.cs)` | 32 / 101 | 2.3 / 5.3 |
-| `src/Cortador3D/Models/CutterConfig.cs` | 347 | 17.5 |
-| `src/Cortador3D/Models/Geometry.cs` | 228 | 8.6 |
-| `src/Cortador3D/Services/AiService.cs` | 541 | 28.3 |
-| `src/Cortador3D/Services/ContourTracer.cs` | 106 | 4.7 |
-| `src/Cortador3D/Services/CutterBuilder.cs` | 517 | 25.7 |
-| `src/Cortador3D/Services/Exporters.cs` | 117 | 6.6 |
-| `src/Cortador3D/Services/ImageShapeExtractor.cs` | 503 | 24.0 |
-| `src/Cortador3D/Services/MaskOps.cs` | 396 | 15.4 |
-| `src/Cortador3D/Services/MeshBuilder.cs` | 250 | 10.7 |
-| `src/Cortador3D/Services/ModelShapeExtractor.cs` | 379 | 19.4 |
-| `src/Cortador3D/Services/PolygonOps.cs` | 269 | 10.3 |
-| `src/Cortador3D/Services/ProjectStore.cs` | 65 | 2.3 |
-| `src/Cortador3D/Themes/Theme.xaml` | 665 | 43.6 |
-| `src/Cortador3D/Assets/app.ico`, `app_icon_256.png` | — | 30.2 / 17.8 |
-| `src/Cortador3D/Assets/Samples/*` | — | 4 muestras |
-| `tests/Cortador3D.Tests/Cortador3D.Tests.csproj` | 12 | 0.4 |
-| `tests/Cortador3D.Tests/Program.cs` | 677 | 43.0 |
-| `tests/Cortador3D.Tests/SampleGenerator.cs` | 200 | 11.0 |
+| `src/Cortador3D/App.xaml` | 12 | 0.5 |
+| `src/Cortador3D/App.xaml.cs` | 13 | 0.2 |
+| `src/Cortador3D/AssemblyInfo.cs` | 10 | 0.6 |
+| `src/Cortador3D/Assets/app.ico` | — | 30.2 |
+| `src/Cortador3D/Assets/app_icon_256.png` | — | 17.8 |
+| `src/Cortador3D/Assets/Samples/corazon.png` | — | 22.2 |
+| `src/Cortador3D/Assets/Samples/estrella.png` | — | 29.1 |
+| `src/Cortador3D/Assets/Samples/galleta.png` | — | 29.8 |
+| `src/Cortador3D/Assets/Samples/modelo_estrella.stl` | — | 3 |
+| `src/Cortador3D/Controls/ContourPreview.cs` | 178 | 10 |
+| `src/Cortador3D/Controls/CutterViewport.xaml` | 15 | 0.8 |
+| `src/Cortador3D/Controls/CutterViewport.xaml.cs` | 332 | 13.9 |
+| `src/Cortador3D/Controls/ProfilePreview.cs` | 99 | 5 |
+| `src/Cortador3D/Controls/SliderField.xaml` | 32 | 2.3 |
+| `src/Cortador3D/Controls/SliderField.xaml.cs` | 114 | 5.3 |
+| `src/Cortador3D/Cortador3D.csproj` | 30 | 0.9 |
+| `src/Cortador3D/MainWindow.Ai.cs` | 429 | 17.1 |
+| `src/Cortador3D/MainWindow.AiSettings.cs` | 256 | 11.4 |
+| `src/Cortador3D/MainWindow.Build.cs` | 468 | 20.4 |
+| `src/Cortador3D/MainWindow.Dev.cs` | 48 | 1.6 |
+| `src/Cortador3D/MainWindow.Project.cs` | 266 | 11.1 |
+| `src/Cortador3D/MainWindow.Source.cs` | 311 | 12 |
+| `src/Cortador3D/MainWindow.Ui.cs` | 262 | 11.5 |
+| `src/Cortador3D/MainWindow.xaml` | 795 | 83.1 |
+| `src/Cortador3D/MainWindow.xaml.cs` | 247 | 11.2 |
+| `src/Cortador3D/Models/CutterConfig.cs` | 207 | 8.8 |
+| `src/Cortador3D/Models/CutterConfig.Mapping.cs` | 183 | 7.6 |
+| `src/Cortador3D/Models/CutterOptions.cs` | 112 | 4 |
+| `src/Cortador3D/Models/CutterPresets.cs` | 87 | 3.7 |
+| `src/Cortador3D/Models/Geometry.cs` | 239 | 8.2 |
+| `src/Cortador3D/Services/AiCutterGeometry.cs` | 409 | 18.3 |
+| `src/Cortador3D/Services/AiCutterGeometry.Prompt.cs` | 78 | 6.6 |
+| `src/Cortador3D/Services/AiLog.cs` | 14 | 0.5 |
+| `src/Cortador3D/Services/AiModels.cs` | 73 | 2.9 |
+| `src/Cortador3D/Services/AiService.cs` | 316 | 16.4 |
+| `src/Cortador3D/Services/AiService.OpenCode.cs` | 328 | 15.1 |
+| `src/Cortador3D/Services/AiSvgShapeExtractor.cs` | 382 | 18.3 |
+| `src/Cortador3D/Services/ContourOps.cs` | 206 | 7.4 |
+| `src/Cortador3D/Services/ContourTracer.cs` | 249 | 10 |
+| `src/Cortador3D/Services/CutterBuilder.Clipper.cs` | 65 | 2.5 |
+| `src/Cortador3D/Services/CutterBuilder.cs` | 193 | 10.3 |
+| `src/Cortador3D/Services/CutterBuilder.Handle.cs` | 78 | 3.7 |
+| `src/Cortador3D/Services/CutterBuilder.Profile.cs` | 281 | 12.7 |
+| `src/Cortador3D/Services/CutterBuilder.Validation.cs` | 37 | 1.7 |
+| `src/Cortador3D/Services/Exporters.cs` | 125 | 6.6 |
+| `src/Cortador3D/Services/ImageShapeExtractor.cs` | 339 | 15.1 |
+| `src/Cortador3D/Services/ImageShapeExtractor.Details.cs` | 104 | 4.8 |
+| `src/Cortador3D/Services/MaskOps.cs` | 396 | 14.5 |
+| `src/Cortador3D/Services/MeshBuilder.cs` | 264 | 10.5 |
+| `src/Cortador3D/Services/ModelShapeExtractor.cs` | 141 | 6.2 |
+| `src/Cortador3D/Services/ModelShapeExtractor.Loaders.cs` | 265 | 13.8 |
+| `src/Cortador3D/Services/OpenCodeServer.cs` | 134 | 4.4 |
+| `src/Cortador3D/Services/PolygonOps.cs` | 378 | 13.5 |
+| `src/Cortador3D/Services/ProjectStore.cs` | 84 | 3 |
+| `src/Cortador3D/Themes/Theme.xaml` | 694 | 43.6 |
+| `tests/Cortador3D.Tests/Cortador3D.Tests.csproj` | 15 | 0.4 |
+| `tests/Cortador3D.Tests/Program.cs` | 115 | 4.8 |
+| `tests/Cortador3D.Tests/SampleGenerator.cs` | 211 | 11 |
+| `tests/Cortador3D.Tests/Tests.ContourAndAi.cs` | 215 | 14.5 |
+| `tests/Cortador3D.Tests/Tests.Geometry.cs` | 128 | 7.2 |
+| `tests/Cortador3D.Tests/Tests.Image.cs` | 305 | 17.3 |
+| `tests/Cortador3D.Tests/Tests.ModelExport.cs` | 183 | 11.3 |
 
-> Las cifras exactas de líneas, bytes, símbolos y números de línea están en `project-index.json` (generado el 2026-12-16). Las líneas de la tabla son aproximadas para archivos modificados después de la generación del JSON.
+> Inventario actualizado el 2026-12-18 tras la refactorización (clases parciales y nuevos archivos). `project-index.json` se regeneró en la versión 1.1.0 con el inventario, símbolos y pruebas actuales.

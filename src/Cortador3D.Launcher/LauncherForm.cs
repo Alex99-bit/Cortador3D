@@ -151,7 +151,7 @@ internal sealed class LauncherForm : Form
                 _status.Text = "Tienes la versión más reciente instalada.";
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex)
+        catch (Exception)
         {
             _release = null;
             _status.Text = _installed is null
@@ -160,7 +160,6 @@ internal sealed class LauncherForm : Form
             _latestVersion.Text = "No disponible";
             _latestVersion.ForeColor = Color.FromArgb(194, 139, 139);
             _releaseLink.Enabled = true;
-            _ = ex;
         }
         finally
         {
